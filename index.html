@@ -28946,7 +28946,7 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
         const PL_DEFAULTS = {
             printerId: 'xp-365b', conn: 'usb', paperId: '50x30', cw: 50, ch: 30, orientation: 'landscape',
             qty: 1, dpi: 203, lang: 'auto', margin: 2, gap: 2, rot180: false, invert: false, expPrefix: true,
-            mode: 'qr', showQty: true      // mode: 'qr' (standar) | 'opsional' (Nama Produk · QTY · Exp Date, tanpa QR)
+            mode: 'qr', showQty: true, showQr: true      // mode: 'qr' (standar) | 'opsional' (Nama Produk · QTY · Exp Date, tanpa QR)
         };
 
         let _plS = null;                              // pengaturan aktif
@@ -28988,7 +28988,7 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
             d.cw = plClamp(d.cw, 10, 300); d.ch = plClamp(d.ch, 10, 400);
             d.margin = plClamp(d.margin, 0, 10); d.gap = plClamp(d.gap, 0, 10);
             d.rot180 = !!d.rot180; d.invert = !!d.invert; d.expPrefix = d.expPrefix !== false;
-            d.mode = d.mode === 'opsional' ? 'opsional' : 'qr'; d.showQty = d.showQty !== false;
+            d.mode = d.mode === 'opsional' ? 'opsional' : 'qr'; d.showQty = d.showQty !== false; d.showQr = d.showQr !== false;
             _plS = d;
         }
         function plSaveSettings() { try { localStorage.setItem(PL_STORAGE_KEY, JSON.stringify(_plS)); } catch (_) { } }
@@ -29230,10 +29230,10 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
 
             const mc = document.createElement('canvas').getContext('2d');
             let qr = null, n = 0;
-            if (lokasi) {
+            if (lokasi && o.showQr !== false) {
                 try { qr = plMakeQR(lokasi); n = qr.getModuleCount(); }
                 catch (e) { warnings.push('Kode Lokasi terlalu panjang untuk dijadikan QR Code.'); }
-            } else if (nama) {
+            } else if (nama && !lokasi && o.showQr !== false) {
                 warnings.push('Kode Lokasi kosong — QR Code tidak dibuat. Isi kotak Kode Lokasi.');
             }
             const QZ = 2, totalMods = n + 2 * QZ;
@@ -29312,12 +29312,17 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
             ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.fillStyle = '#000000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
+            let offTop = margin;
+            if (!qr && !auto) {   // tanpa QR: isi label dipusatkan vertikal
+                const tot = L.hName + ((L.hName && L.hBottom) ? gap : 0) + L.hBottom;
+                offTop = margin + Math.max(0, Math.round((ah - tot) / 2));
+            }
             if (L.lines.length) {
                 ctx.font = fontOf(L.fName);
-                L.lines.forEach(function (ln, i) { ctx.fillText(ln, W / 2, margin + i * L.lhName + L.lhName / 2); });
+                L.lines.forEach(function (ln, i) { ctx.fillText(ln, W / 2, offTop + i * L.lhName + L.lhName / 2); });
             }
-            const topEnd = margin + L.hName;
-            const bottomStart = canvas.height - margin - L.hBottom;
+            const topEnd = offTop + L.hName;
+            const bottomStart = qr ? (canvas.height - margin - L.hBottom) : (topEnd + (L.hName ? gap : 0));
             if (qr) {
                 const regionTop = topEnd + (L.hName ? gap : 0);
                 const regionBottom = bottomStart - (L.hBottom ? gap : 0);
@@ -29985,6 +29990,7 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
                             </div>
                             <div id="pl-tips" class="pl-tips pl-hide"></div>
                             <label class="pl-chk pl-opt-only"><input id="pl-showqty" type="checkbox" onchange="plOnShowQty()"><span>Tampilkan QTY di label<small>Matikan kalau label hanya perlu Nama Produk dan Exp Date.</small></span></label>
+                            <label class="pl-chk pl-opt-only"><input id="pl-showqr" type="checkbox" onchange="plOnShowQr()"><span>Tampilkan QR Code di label<small>QR berisi Kode Lokasi. Matikan untuk label teks saja (Nama Produk + Kode Lokasi).</small></span></label>
                             <div class="pl-fields">
                                 <div class="pl-f-id"><label class="pl-lbl" for="pl-f-id">ID Produk</label><input id="pl-f-id" class="pl-input" type="text" autocomplete="off" oninput="plOnField()"></div>
                                 <div class="pl-f-nama"><label class="pl-lbl" for="pl-f-nama">Nama Produk</label><input id="pl-f-nama" class="pl-input" type="text" autocomplete="off" oninput="plOnField()"></div>
@@ -30234,7 +30240,7 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
         }
         // ---- [LABEL PRODUK > OPSIONAL] pilih mode & tampilkan/sembunyikan QTY ----
         const PL_SUB_QR = 'Atur printer thermal, pilih produk, cek pratinjau, lalu cetak label QR Code.';
-        const PL_SUB_OPT = 'Label Nama Produk + QR Code dari Kode Lokasi — sambungkan printer lewat Bluetooth atau WiFi, atur jenis kertas dan setelan adjustment seperti Marking Pengiriman.';
+        const PL_SUB_OPT = 'Label Nama Produk + Kode Lokasi (QR Code bisa ditampilkan/disembunyikan) — sambungkan printer lewat Bluetooth atau WiFi, atur jenis kertas dan setelan adjustment seperti Marking Pengiriman.';
         const PL_NOTE_QR = 'Kotak di atas otomatis terisi saat produk diklik. ID Produk dan Nama Produk menjadi isi QR Code. Perubahan hanya berlaku untuk cetakan ini — data di spreadsheet tidak berubah.';
         const PL_NOTE_OPT = 'Kotak di atas otomatis terisi saat produk diklik, atau isi manual. Kode Lokasi menjadi isi QR Code. QTY ikut terisi bila ada kolom QTY di file import. Perubahan hanya berlaku untuk cetakan ini — data di spreadsheet tidak berubah.';
         function plApplyMode() {
@@ -30244,6 +30250,7 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
             const sub = document.getElementById('pl-sub'); if (sub) sub.textContent = opt ? PL_SUB_OPT : PL_SUB_QR;
             const fn = document.getElementById('pl-field-note'); if (fn) fn.textContent = opt ? PL_NOTE_OPT : PL_NOTE_QR;
             const sq = document.getElementById('pl-showqty'); if (sq) sq.checked = !!_plS.showQty;
+            const sr = document.getElementById('pl-showqr'); if (sr) sr.checked = _plS.showQr !== false;
             const qi = document.getElementById('pl-f-qty'); if (qi) qi.disabled = !_plS.showQty;
         }
         function plSetMode(m) {
@@ -30251,6 +30258,10 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
             if (_plS.mode === m) return;
             _plS.mode = m; plSaveSettings(); plApplyMode();
             if (m === 'opsional' && typeof ploRefreshAll === 'function') { _ploPage = 0; ploRefreshAll(); if (typeof ploAutoDetect === 'function') ploAutoDetect(); } else plRenderPreview();
+        }
+        function plOnShowQr() {
+            _plS.showQr = document.getElementById('pl-showqr').checked;
+            plSaveSettings(); plRenderPreview();
         }
         function plOnShowQty() {
             _plS.showQty = document.getElementById('pl-showqty').checked;
@@ -32128,7 +32139,7 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
         /** Opsi render 1 label Opsional (mm -> px sesuai dpi). Thermal mentah di-binarize; Driver (inkjet/laser) tidak. */
         function ploLabelOpts(extra) {
             const d = ploLayoutDims();
-            return Object.assign({ lw: d.lw, lh: d.lh, dpi: _plO.dpi, margin: _plO.margin, expPrefix: _plS.expPrefix, showQty: _plS.showQty, binarize: _plO.conn !== 'system' }, extra || {});
+            return Object.assign({ lw: d.lw, lh: d.lh, dpi: _plO.dpi, margin: _plO.margin, expPrefix: _plS.expPrefix, showQty: _plS.showQty, showQr: _plS.showQr !== false, binarize: _plO.conn !== 'system' }, extra || {});
         }
         function ploToPhysical(canvas, dims) {
             let c = canvas;
