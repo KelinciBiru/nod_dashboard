@@ -910,7 +910,7 @@
         .pl-mode button { padding: .45rem 1.1rem; border: 0; border-radius: .62rem; background: transparent; font-size: .8125rem; font-weight: 700; color: #6b7280; cursor: pointer; transition: background-color .15s, color .15s; }
         .pl-mode button.on { background: #fff; color: #b45309; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
         .pl-page:not(.pl-m-opt) .pl-f-qty, .pl-page:not(.pl-m-opt) .pl-opt-only { display: none; }
-        .pl-m-opt .pl-f-id, .pl-m-opt .pl-f-lok { display: none; }
+        .pl-m-opt .pl-f-id { display: none; }   /* [OPSIONAL] Kode Lokasi sekarang tampil: dipakai untuk QR Code */
         @media (min-width: 640px) {
             .pl-m-opt .pl-f-nama { grid-column: span 4; }
             .pl-m-opt .pl-f-qty, .pl-m-opt .pl-f-exp { grid-column: span 2; }
@@ -29207,6 +29207,8 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
          * sehingga pratinjau, rotasi, bitmap & semua bahasa printer (TSPL/ZPL/ESC-POS/Driver) dipakai bersama.
          */
         function plRenderLabelOpsional(item, o) {
+            // [OPSIONAL v2] Susunan mengikuti contoh: Nama Produk (atas) -> QR Code dari Kode Lokasi (tengah) -> Kode Lokasi (bawah).
+            // QTY (bila dicentang) & Exp Date (bila terisi) ditaruh kecil di bawah Kode Lokasi.
             const mm = o.dpi / 25.4;
             const W = Math.max(16, Math.round(o.lw * mm));
             const margin = Math.max(0, Math.round(o.margin * mm));
@@ -29218,15 +29220,24 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
             const fontOf = function (px) { return 'bold ' + Math.max(6, Math.round(px)) + 'px ' + FONT; };
 
             const nama = String(item && item.nama || '').trim();
+            const lokasi = String(item && item.lokasi || '').trim();
             const exp = String(item && item.exp || '').trim();
             const qty = String(item && item.qty || '').trim();
             const expText = exp ? ((o.expPrefix ? 'EXP: ' : '') + exp) : '';
             const qtyText = (o.showQty && qty) ? ('QTY: ' + qty) : '';
             const warnings = [];
-            if (nama && o.showQty && !qty) warnings.push('QTY kosong — isi kotak QTY di bawah pratinjau, atau matikan “Tampilkan QTY di label”.');
+            if (nama && o.showQty && !qty) warnings.push('QTY kosong — isi kotak QTY, atau matikan “Tampilkan QTY di label”.');
 
             const mc = document.createElement('canvas').getContext('2d');
-            const gap = Math.max(2, Math.round(0.9 * mm));
+            let qr = null, n = 0;
+            if (lokasi) {
+                try { qr = plMakeQR(lokasi); n = qr.getModuleCount(); }
+                catch (e) { warnings.push('Kode Lokasi terlalu panjang untuk dijadikan QR Code.'); }
+            } else if (nama) {
+                warnings.push('Kode Lokasi kosong — QR Code tidak dibuat. Isi kotak Kode Lokasi.');
+            }
+            const QZ = 2, totalMods = n + 2 * QZ;
+            const gap = Math.max(2, Math.round(0.8 * mm));
             const LH = 1.18;
             const uMin = Math.max(8, Math.round(1.7 * mm));
 
@@ -29237,65 +29248,100 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
             }
             function attempt(u, allowTrunc) {
                 const fName = Math.round(u * 1.3);
-                mc.font = fontOf(fName);
-                let lines = nama ? plWrapText(mc, nama, aw) : [];
-                const qtyPx = qtyText ? fitOne(qtyText, u * 1.1) : 0;
-                const expPx = expText ? fitOne(expText, u) : 0;
-                const lhName = Math.round(fName * LH), lhQty = Math.round(qtyPx * LH), lhExp = Math.round(expPx * LH);
-                const hInfo = (qtyText ? lhQty : 0) + (expText ? lhExp : 0);
-                const blocks = (lines.length ? 1 : 0) + (qtyText ? 1 : 0) + (expText ? 1 : 0);
-                const gaps = Math.max(0, blocks - 1) * gap;
-                if (!auto && lines.length * lhName + hInfo + gaps > ah) {
-                    if (!allowTrunc) return null;
-                    const maxLines = Math.max(1, Math.floor((ah - hInfo - gaps) / lhName));
-                    if (lines.length > maxLines) {
-                        lines = lines.slice(0, maxLines);
-                        mc.font = fontOf(fName);   // fitOne() di atas mengubah font — kembalikan ke font nama sebelum mengukur
-                        let last = lines[maxLines - 1];
+                let lines = [];
+                if (nama) {
+                    mc.font = fontOf(fName);
+                    lines = plWrapText(mc, nama, aw);
+                    if (lines.length > 3) {
+                        if (!allowTrunc) return null;
+                        lines = lines.slice(0, 3);
+                        mc.font = fontOf(fName);
+                        let last = lines[2];
                         while (last.length > 1 && mc.measureText(last + '…').width > aw) last = last.slice(0, -1);
-                        lines[maxLines - 1] = last + '…';
-                        const tw = 'Nama Produk panjang — dipotong di label supaya QTY & Exp Date tetap muat.';
+                        lines[2] = last + '…';
+                        const tw = 'Nama Produk panjang — dipotong jadi 3 baris di label.';
                         if (warnings.indexOf(tw) < 0) warnings.push(tw);
                     }
                 }
-                return { fName: fName, qtyPx: qtyPx, expPx: expPx, lines: lines, lhName: lhName, lhQty: lhQty, lhExp: lhExp, total: lines.length * lhName + hInfo + gaps };
+                const locPx = lokasi ? fitOne(lokasi, u * 1.25) : 0;
+                const qtyPx = qtyText ? fitOne(qtyText, u * 0.9) : 0;
+                const expPx = expText ? fitOne(expText, u * 0.9) : 0;
+                const lhName = Math.round(fName * LH), lhLoc = Math.round(locPx * LH), lhQty = Math.round(qtyPx * LH), lhExp = Math.round(expPx * LH);
+                const hName = lines.length * lhName, hLoc = lokasi ? lhLoc : 0, hQty = qtyText ? lhQty : 0, hExp = expText ? lhExp : 0;
+                const nBottom = (lokasi ? 1 : 0) + (qtyText ? 1 : 0) + (expText ? 1 : 0);
+                const hBottom = hLoc + hQty + hExp + Math.max(0, nBottom - 1) * gap;
+                const blocks = (lines.length ? 1 : 0) + (qr ? 1 : 0) + (nBottom ? 1 : 0);
+                const gaps = Math.max(0, blocks - 1);
+                return {
+                    u: u, fName: fName, locPx: locPx, qtyPx: qtyPx, expPx: expPx, lines: lines,
+                    lhName: lhName, lhLoc: lhLoc, lhQty: lhQty, lhExp: lhExp,
+                    hName: hName, hLoc: hLoc, hQty: hQty, hExp: hExp, hBottom: hBottom, gaps: gaps,
+                    avail: ah - hName - hBottom - gaps * gap
+                };
             }
 
-            let L = null;
+            let L = null, qMax = 0;
             if (auto) {
-                L = attempt(Math.max(uMin, Math.round(Math.min(aw * 0.1, 3.8 * mm))), true);
+                const u = Math.max(uMin, Math.round(Math.min(aw * 0.09, 3.6 * mm)));
+                L = attempt(u, true);
+                qMax = qr ? Math.min(aw, Math.round(42 * mm)) : 0;
             } else {
-                const uMax = Math.max(uMin, Math.round(Math.min(Math.min(aw, ah) * 0.2, 5 * mm)));
-                for (let u = uMax; u >= uMin && !L; u--) L = attempt(u, u === uMin);
+                const uMax = Math.max(uMin, Math.round(Math.min(Math.min(aw, ah) * 0.16, 4.2 * mm)));
+                const uLegible = Math.max(uMin, Math.round(2.3 * mm));
+                const base = qr ? Math.min(aw, ah) * 0.45 : 0;
+                // Prioritas: QR >= 4 dot/modul -> >= 3 dot/modul -> sisanya; teks diusahakan tetap terbaca.
+                const stages = qr ? [[Math.max(base, totalMods * 4), uLegible], [Math.max(base, totalMods * 3), uLegible], [base, uMin]] : [[0, uMin]];
+                for (let si = 0; si < stages.length && !L; si++) {
+                    for (let u = uMax; u >= stages[si][1]; u--) {
+                        const t = attempt(u, u === uMin);
+                        if (t && Math.min(aw, t.avail) >= stages[si][0]) { L = t; break; }
+                    }
+                }
                 if (!L) L = attempt(uMin, true);
-                if (L.total > ah) warnings.push('Ruang label terlalu sempit untuk isi ini — pilih kertas lebih besar.');
+                qMax = qr ? Math.max(0, Math.min(aw, L.avail)) : 0;
             }
+            const mod = qr ? Math.max(1, Math.floor(qMax / totalMods)) : 0;
+            const side = qr ? mod * totalMods : 0;
+            if (qr && qMax < totalMods) warnings.push('Ruang untuk QR terlalu sempit — pilih kertas lebih besar.');
+            else if (qr && mod < 3) warnings.push('Modul QR hanya ' + mod + ' dot — bisa sulit dipindai. Perbesar kertas atau persingkat Nama Produk.');
 
-            const H = auto ? (2 * margin + L.total) : Hfixed;
+            const H = auto ? (2 * margin + L.hName + side + L.hBottom + L.gaps * gap) : Hfixed;
             const canvas = document.createElement('canvas');
             canvas.width = W; canvas.height = Math.max(16, H);
             const ctx = canvas.getContext('2d', { willReadFrequently: true });
             ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.fillStyle = '#000000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
-            let y = auto ? margin : Math.round(margin + Math.max(0, (ah - L.total) / 2));
-            let drawn = 0;
-            function block(h, draw) { if (drawn) y += gap; draw(y); y += h; drawn++; }
-            if (L.lines.length) block(L.lines.length * L.lhName, function (yy) {
+            if (L.lines.length) {
                 ctx.font = fontOf(L.fName);
-                L.lines.forEach(function (ln, i) { ctx.fillText(ln, W / 2, yy + i * L.lhName + L.lhName / 2); });
-            });
-            if (qtyText) block(L.lhQty, function (yy) { ctx.font = fontOf(L.qtyPx); ctx.fillText(qtyText, W / 2, yy + L.lhQty / 2); });
-            if (expText) block(L.lhExp, function (yy) { ctx.font = fontOf(L.expPx); ctx.fillText(expText, W / 2, yy + L.lhExp / 2); });
+                L.lines.forEach(function (ln, i) { ctx.fillText(ln, W / 2, margin + i * L.lhName + L.lhName / 2); });
+            }
+            const topEnd = margin + L.hName;
+            const bottomStart = canvas.height - margin - L.hBottom;
+            if (qr) {
+                const regionTop = topEnd + (L.hName ? gap : 0);
+                const regionBottom = bottomStart - (L.hBottom ? gap : 0);
+                const qy = Math.round(regionTop + Math.max(0, (regionBottom - regionTop - side) / 2));
+                const qx = Math.round((W - side) / 2);
+                for (let r = 0; r < n; r++) {
+                    for (let c = 0; c < n; c++) {
+                        if (qr.isDark(r, c)) ctx.fillRect(qx + (QZ + c) * mod, qy + (QZ + r) * mod, mod, mod);
+                    }
+                }
+            }
+            let by = bottomStart;
+            if (lokasi) { ctx.font = fontOf(L.locPx); ctx.fillText(lokasi, W / 2, by + L.lhLoc / 2); by += L.hLoc + gap; }
+            if (qtyText) { ctx.font = fontOf(L.qtyPx); ctx.fillText(qtyText, W / 2, by + L.lhQty / 2); by += L.hQty + gap; }
+            if (expText) { ctx.font = fontOf(L.expPx); ctx.fillText(expText, W / 2, by + L.lhExp / 2); }
 
-            if (o.binarize !== false) plBinarize(canvas, 170);   // [OPSIONAL] thermal mentah = 1-bit (default); Driver inkjet/laser = anti-alias (o.binarize === false)
+            if (o.binarize !== false) plBinarize(canvas, 170);   // thermal mentah = 1-bit (default); Driver inkjet/laser = anti-alias (o.binarize === false)
 
             if (!nama && o.placeholder) {   // hanya pratinjau
                 ctx.fillStyle = '#9ca3af'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                 ctx.font = 'bold ' + Math.max(10, Math.round(Math.min(W, canvas.height) * 0.07)) + 'px ' + FONT;
                 ctx.fillText('Pilih data untuk pratinjau', W / 2, canvas.height / 2);
             }
-            return { canvas: canvas, W: canvas.width, H: canvas.height, info: { modules: 0, modDots: 0, warnings: warnings } };
+            return { canvas: canvas, W: canvas.width, H: canvas.height, info: { modules: n, modDots: mod, warnings: warnings } };
         }
 
         function plRotate(canvas, deg) {
@@ -29490,10 +29536,11 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
         // ---------------------------------------------------------------
         // Koneksi Bluetooth (Web Bluetooth / BLE)
         // ---------------------------------------------------------------
-        async function plBleConnect() {
+        async function plBleConnect(devOpt) {
             if (!plBleSupported()) { showAlert('warning', 'Bluetooth tidak didukung', 'Browser ini tidak mendukung Web Bluetooth. Gunakan Chrome/Edge (desktop atau Android). iPhone/iPad (Safari) belum didukung.'); return false; }
-            let dev;
-            try { dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: PL_BLE_SERVICES }); }
+            try { if (navigator.bluetooth.getAvailability && !(await navigator.bluetooth.getAvailability())) { if (!devOpt) showAlert('warning', 'Bluetooth belum aktif', 'Aktifkan Bluetooth di perangkat Anda, lalu klik Hubungkan Printer lagi.'); return false; } } catch (_) { }
+            let dev = devOpt || null;
+            if (!dev) try { dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: PL_BLE_SERVICES }); }
             catch (e) { if (e && e.name === 'NotFoundError') return false; _plBle = { state: 'error', device: null, ch: null, name: '', detail: plErrMsg(e), chunk: 180 }; plRenderStatus(); showAlert('error', 'Gagal membuka Bluetooth', _plBle.detail); return false; }
             _plBle = { state: 'connecting', device: dev, ch: null, name: dev.name || 'Printer Bluetooth', detail: '', chunk: 180 }; plRenderStatus();
             try {
@@ -29518,13 +29565,14 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
                 if (!ch) { try { server.disconnect(); } catch (_) { } throw new Error('Tidak ditemukan jalur tulis Bluetooth LE pada perangkat ini. Printer mungkin memakai Bluetooth Classic (SPP) yang tidak bisa diakses browser — pakai USB atau mode "Driver".'); }
                 _plBle = { state: 'connected', device: dev, ch: ch, name: dev.name || 'Printer Bluetooth', detail: '', chunk: 180 };
                 plRenderStatus();
+                try { localStorage.setItem('nodLastBleName', dev.name || ''); } catch (_) { }
                 showToastAlert('success', 'Printer terhubung', escapeHtml(_plBle.name) + ' (Bluetooth)');
                 return true;
             } catch (e) {
                 try { if (dev.gatt && dev.gatt.connected) dev.gatt.disconnect(); } catch (_) { }
                 _plBle = { state: 'error', device: null, ch: null, name: '', detail: plErrMsg(e), chunk: 180 };
                 plRenderStatus();
-                showAlert('error', 'Gagal terhubung ke printer', _plBle.detail);
+                if (!devOpt) showAlert('error', 'Gagal terhubung ke printer', _plBle.detail);
                 return false;
             }
         }
@@ -30186,9 +30234,9 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
         }
         // ---- [LABEL PRODUK > OPSIONAL] pilih mode & tampilkan/sembunyikan QTY ----
         const PL_SUB_QR = 'Atur printer thermal, pilih produk, cek pratinjau, lalu cetak label QR Code.';
-        const PL_SUB_OPT = 'Label sederhana tanpa QR Code (Nama Produk, QTY, Exp Date) — bisa dicetak ke printer umum, jenis kertas, dan setelan adjustment seperti Marking Pengiriman.';
+        const PL_SUB_OPT = 'Label Nama Produk + QR Code dari Kode Lokasi — sambungkan printer lewat Bluetooth atau WiFi, atur jenis kertas dan setelan adjustment seperti Marking Pengiriman.';
         const PL_NOTE_QR = 'Kotak di atas otomatis terisi saat produk diklik. ID Produk dan Nama Produk menjadi isi QR Code. Perubahan hanya berlaku untuk cetakan ini — data di spreadsheet tidak berubah.';
-        const PL_NOTE_OPT = 'Kotak di atas otomatis terisi saat produk diklik, atau isi manual. QTY ikut terisi bila ada kolom QTY di file import. Perubahan hanya berlaku untuk cetakan ini — data di spreadsheet tidak berubah.';
+        const PL_NOTE_OPT = 'Kotak di atas otomatis terisi saat produk diklik, atau isi manual. Kode Lokasi menjadi isi QR Code. QTY ikut terisi bila ada kolom QTY di file import. Perubahan hanya berlaku untuk cetakan ini — data di spreadsheet tidak berubah.';
         function plApplyMode() {
             const opt = _plS.mode === 'opsional';
             const pg = document.getElementById('pl-page'); if (pg) pg.classList.toggle('pl-m-opt', opt);
@@ -30202,7 +30250,7 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
             m = m === 'opsional' ? 'opsional' : 'qr';
             if (_plS.mode === m) return;
             _plS.mode = m; plSaveSettings(); plApplyMode();
-            if (m === 'opsional' && typeof ploRefreshAll === 'function') { _ploPage = 0; ploRefreshAll(); } else plRenderPreview();
+            if (m === 'opsional' && typeof ploRefreshAll === 'function') { _ploPage = 0; ploRefreshAll(); if (typeof ploAutoDetect === 'function') ploAutoDetect(); } else plRenderPreview();
         }
         function plOnShowQty() {
             _plS.showQty = document.getElementById('pl-showqty').checked;
@@ -31986,7 +32034,7 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
         //   • Lembar (grid): 1 halaman = 1 lembar berisi grid label (default 2 × 5), dicetak lewat dialog cetak browser.
         //     Bisa mulai dari slot tertentu, atur jarak kolom/baris, Geser kanan/bawah, dan garis bantu.
         //   • Per label: 1 label per halaman / per feed (thermal langsung via TSPL/ZPL/ESC-POS, atau lewat Driver).
-        // Isi label = Nama Produk · QTY (opsional) · Exp Date (tanpa QR Code), digambar oleh plRenderLabelOpsional.
+        // Isi label = Nama Produk · QR Code (dari Kode Lokasi) · Kode Lokasi · QTY/Exp kecil (opsional), digambar oleh plRenderLabelOpsional.
         // =====================================================================
         const PLO_STORAGE_KEY = 'nodLabelOpsionalSettingsV1';
 
@@ -32231,7 +32279,7 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
                             <div class="pl-seg" id="plo-conn-seg">
                                 <button type="button" data-v="usb" onclick="ploSetConn('usb')">USB</button>
                                 <button type="button" data-v="bluetooth" onclick="ploSetConn('bluetooth')">Bluetooth</button>
-                                <button type="button" data-v="system" onclick="ploSetConn('system')">Driver</button>
+                                <button type="button" data-v="system" onclick="ploSetConn('system')">WiFi / Driver</button>
                             </div>
                             <div id="plo-conn-hint" class="pl-note"></div>
                         </section>`;
@@ -32355,12 +32403,13 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
                 let t = null;
                 window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(function () { if (_plS && _plS.mode === 'opsional' && document.getElementById('plo-printer')) ploRenderPreview(); }, 150); });
             }
-            if (_plS.mode === 'opsional') ploRefreshAll();
+            if (_plS.mode === 'opsional') { ploRefreshAll(); ploAutoDetect(); }
         }
 
         function ploRenderStatus() {
             const box = document.getElementById('plo-status'); if (!box || !_plO) return;
             const m = plStatusModel(_plO.conn);
+            if (_plO.conn === 'system') { m.title = 'Mode WiFi / Driver'; m.sub = 'Printer WiFi & Bluetooth yang terpasang terdeteksi otomatis di dialog cetak saat mencetak.'; }
             box.className = 'pl-status ' + m.cls;
             document.getElementById('plo-st-title').textContent = m.title;
             document.getElementById('plo-st-sub').textContent = m.sub;
@@ -32386,8 +32435,8 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
             });
             const hints = {
                 usb: 'Colokkan kabel USB — printer yang sudah pernah diizinkan tersambung otomatis. Butuh Chrome/Edge.',
-                bluetooth: 'Untuk printer yang punya Bluetooth (BLE). Klik Hubungkan Printer, lalu pilih printer dari daftar.',
-                system: sheet ? 'Tata letak Lembar dicetak lewat dialog cetak browser ke printer yang driver-nya sudah terpasang di komputer. Untuk printer thermal USB/Bluetooth langsung, pilih tata letak Per label.' : 'Cetak lewat dialog cetak browser ke printer yang driver-nya sudah terpasang di komputer (inkjet, laser, atau thermal ber-driver).'
+                bluetooth: 'Aktifkan Bluetooth di perangkat & printer. Printer yang pernah dipasangkan tersambung otomatis; atau klik Hubungkan Printer untuk mencari printer di sekitar. (BLE, butuh Chrome/Edge)',
+                system: sheet ? 'Tata letak Lembar dicetak lewat dialog cetak browser — printer WiFi / jaringan / Bluetooth yang sudah terpasang di perangkat otomatis muncul di daftar printer. Untuk printer thermal USB/Bluetooth langsung, pilih tata letak Per label.' : 'Cetak lewat dialog cetak browser ke printer yang driver-nya sudah terpasang di komputer (inkjet, laser, atau thermal ber-driver).'
             };
             const hint = document.getElementById('plo-conn-hint'); if (hint) hint.textContent = hints[_plO.conn];
             const paper = ploPaperInfo(), dims = ploLayoutDims();
@@ -32440,7 +32489,20 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
             ploSave(); ploRefreshAll();
             if (_plO.conn === 'usb') plUsbAutoConnect();
         }
+        /** Deteksi otomatis: sambungkan ulang printer Bluetooth yang pernah diizinkan (tanpa dialog), diam-diam bila gagal. */
+        async function ploAutoDetect() {
+            try {
+                if (!_plO || _plO.conn !== 'bluetooth' || _plBle.state === 'connected' || _plBle.state === 'connecting') return;
+                if (typeof plBleSupported !== 'function' || !plBleSupported() || !navigator.bluetooth.getDevices) return;
+                const devs = await navigator.bluetooth.getDevices();
+                if (!devs || !devs.length) return;
+                let last = ''; try { last = localStorage.getItem('nodLastBleName') || ''; } catch (_) { }
+                const dev = devs.filter(function (d) { return d.name === last; })[0] || devs[0];
+                await plBleConnect(dev);
+            } catch (_) { }
+        }
         function ploSetConn(v) {
+            setTimeout(function () { if (v === 'bluetooth') ploAutoDetect(); }, 0);
             if (ploPrinter().lang === 'system' || ploIsSheet()) return;
             _plO.conn = v; ploSave(); ploRefreshAll();
             if (v === 'usb') plUsbAutoConnect();
