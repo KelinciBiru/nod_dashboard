@@ -20959,31 +20959,81 @@
         // AUTO-FILL NO. TELEPON & ALAMAT (Process PO) BERDASARKAN NO. PO
         // Sumber data: sheet PO_Data (kolom H=Alamat, I=Phone) via action getPhoneByPO.
         // ========================================================================
+        // [FIX 47 — ANTI GAGAL AUTO-FILL] Ambil No. Telepon & Alamat dengan:
+        //  • cache-buster (selalu minta data baru, bukan respons lama dari cache browser/GAS)
+        //  • retry sampai 3x + backoff (GAS sering lambat/cold-start tepat setelah proses submit)
+        //  • validasi respons (kalau GAS balas HTML error/kuota → dianggap gagal & di-retry)
+        async function _fetchPhoneAlamatByPO(noPO, tries) {
+            tries = tries || 3;
+            let lastErr = null;
+            for (let attempt = 1; attempt <= tries; attempt++) {
+                try {
+                    const url = PO_GAS_URL + '?action=getPhoneByPO&noPO=' + encodeURIComponent(noPO) + '&_=' + Date.now() + '_' + attempt;
+                    const res = await fetchWithTimeout(url, { redirect: 'follow', cache: 'no-store' }, 15000);
+                    const txt = await res.text();
+                    let data;
+                    try { data = JSON.parse(txt); } catch (_) { throw new Error('Respons server bukan JSON (GAS sibuk/kuota).'); }
+                    if (data && data.success) return data;
+                    // "tidak ditemukan" = jawaban final, tidak perlu retry
+                    if (data && /tidak ditemukan|kosong/i.test(String(data.message || ''))) return data;
+                    throw new Error((data && data.message) || 'Respons tidak valid.');
+                } catch (err) {
+                    lastErr = err;
+                    if (attempt < tries) await new Promise(r => setTimeout(r, 700 * attempt));
+                }
+            }
+            throw lastErr || new Error('Gagal mengambil data.');
+        }
+
+        function _setProcContactStatus(kind, msg, retryNoPO) {
+            let el = document.getElementById('proc-contact-status');
+            if (!el) {
+                const alamatEl = document.getElementById('proc-alamat');
+                if (!alamatEl || !alamatEl.parentElement) return;
+                el = document.createElement('p');
+                el.id = 'proc-contact-status';
+                alamatEl.parentElement.appendChild(el);
+            }
+            const cls = { loading: 'text-blue-500', ok: 'text-green-600', warn: 'text-amber-600', err: 'text-red-500', '': 'text-gray-400' };
+            el.className = 'text-xs mt-1 ' + (cls[kind] || 'text-gray-400');
+            el.textContent = msg || '';
+            if (kind === 'err' && retryNoPO) {
+                const a = document.createElement('button');
+                a.type = 'button';
+                a.className = 'ml-2 underline font-bold';
+                a.textContent = 'Coba lagi';
+                a.onclick = function () { _autoFillPhoneAlamatForPO(retryNoPO); };
+                el.appendChild(a);
+            }
+        }
+
         async function _autoFillPhoneAlamatForPO(noPO) {
             const phoneEl = document.getElementById('proc-phone');
             const alamatEl = document.getElementById('proc-alamat');
-            if (!noPO || (!phoneEl && !alamatEl)) return;
+            noPO = String(noPO || '').trim();
+            // Token permintaan: HANYA permintaan TERAKHIR yang boleh mengisi form
+            // (ganti PO / reset form setelah submit = token naik = respons lama dibuang).
+            const mySeq = window._procPhoneReqSeq = (window._procPhoneReqSeq || 0) + 1;
+            if (!noPO || (!phoneEl && !alamatEl)) { _setProcContactStatus('', ''); return; }
+
+            _setProcContactStatus('loading', 'Memuat No. Telepon & Alamat untuk PO ' + noPO + '...');
             try {
-                const res = await fetchWithTimeout(PO_GAS_URL + '?action=getPhoneByPO&noPO=' + encodeURIComponent(noPO), { redirect: 'follow' });
-                const data = await res.json();
-                // ── GUARD RACE CONDITION ──
-                // Kalau selagi fetch berlangsung user sudah ganti pilihan No. PO di
-                // dropdown, JANGAN timpa field dengan data No. PO yang lama —
-                // ini penyebab bug "data tidak sesuai No. PO yang dipilih".
-                const currentSel = document.getElementById('proc-no-po-select');
-                if (currentSel && String(currentSel.value || '').trim() !== String(noPO).trim()) {
-                    console.warn('[Process PO] Abaikan hasil No. Telepon/Alamat untuk PO "' + noPO + '" — user sudah berpindah ke PO lain.');
-                    return;
-                }
+                const data = await _fetchPhoneAlamatByPO(noPO, 3);
+                if (mySeq !== window._procPhoneReqSeq) return; // sudah ada permintaan lebih baru / form direset
                 if (data && data.success) {
                     if (phoneEl) phoneEl.value = data.phone || '';
                     if (alamatEl) alamatEl.value = data.alamat || '';
-                    window._procPOMeta = { noPO: String(noPO).trim(), noFaktur: data.noFaktur || '', kategori: data.kategori || '', hasKategori: (data.kategori !== undefined), fetchedAt: Date.now() };
+                    window._procPOMeta = { noPO: noPO, noFaktur: data.noFaktur || '', kategori: data.kategori || '', hasKategori: (data.kategori !== undefined), fetchedAt: Date.now() };
+                    if (data.empty) _setProcContactStatus('warn', '⚠️ PO ditemukan, tapi No. Telepon & Alamat kosong di PO_Data/Source. Isi manual.');
+                    else if (!data.phone || !data.alamat) _setProcContactStatus('warn', '⚠️ ' + (!data.phone ? 'No. Telepon' : 'Alamat') + ' kosong di sumber data. Lengkapi manual.');
+                    else _setProcContactStatus('ok', '✅ No. Telepon & Alamat terisi otomatis.');
                 } else {
-                    console.warn('[Process PO] No. Telepon/Alamat tidak ditemukan:', data?.message);
+                    _setProcContactStatus('warn', '⚠️ ' + ((data && data.message) || 'Data tidak ditemukan') + ' — isi manual atau cek No. PO.');
                 }
             } catch (err) {
+                if (mySeq !== window._procPhoneReqSeq) return;
                 console.warn('[Process PO] Gagal auto-fill No. Telepon/Alamat:', err);
+                _setProcContactStatus('err', '❌ Gagal memuat No. Telepon/Alamat (' + (err && err.name === 'AbortError' ? 'timeout' : (err && err.message) || 'error') + ').', noPO);
             }
         }
 
@@ -21270,6 +21320,7 @@
             <div class="bg-white p-4 rounded-lg shadow border border-gray-200 md:col-span-2">
                 <label class="block text-xs font-bold text-gray-500 mb-2">ALAMAT</label>
                 <input type="text" id="proc-alamat" class="w-full p-2 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-amber-400 outline-none" placeholder="Otomatis terisi dari No. PO...">
+                <p id="proc-contact-status" class="text-xs text-gray-400 mt-1"></p>
             </div>
         </div>
 
@@ -22535,8 +22586,7 @@
             if (!phoneDO || !alamatFromServer) {
                 try {
                     console.log('[DO Contact] Mengambil No. Telepon & Alamat untuk No. PO:', noPO);
-                    const phoneRes = await fetchWithTimeout(PO_GAS_URL + '?action=getPhoneByPO&noPO=' + encodeURIComponent(noPO), { redirect: 'follow' }, 8000);
-                    const phoneData = await phoneRes.json();
+                    const phoneData = await _fetchPhoneAlamatByPO(noPO, 2);
                     console.log('[DO Contact] Response dari GAS:', phoneData);
                     if (phoneData && phoneData.success) {
                         phoneDO = phoneDO || phoneData.phone || '';
@@ -26495,6 +26545,8 @@
                     document.getElementById('proc-ordered-by').dataset.nopo = '';
                     document.getElementById('proc-ship').value = '';
                     document.getElementById('proc-shipping-date').value = '';
+                    window._procPhoneReqSeq = (window._procPhoneReqSeq || 0) + 1; // buang respons auto-fill yang masih berjalan
+                    try { _setProcContactStatus('', ''); } catch (_) { }
                     document.getElementById('proc-phone').value = '';
                     document.getElementById('proc-alamat').value = '';
                     document.getElementById('proc-kategori').value = '';
