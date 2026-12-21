@@ -8109,6 +8109,7 @@
             <div class="jb-tabs" role="tablist">
                 <button type="button" id="jb-tab-order" class="on" onclick="jbSetTab('order')">Order</button>
                 <button type="button" id="jb-tab-retur" onclick="jbSetTab('retur')">Inbound Retur</button>
+                <button type="button" id="jb-tab-stock" onclick="jbSetTab('stock')">Stock</button>
             </div>
 
             <div id="jb-view-order">
@@ -8148,7 +8149,8 @@
                 <div id="jb-more" class="jb-more jb-hide"></div>
             </div>
             </div>
-            <div id="jb-view-retur" class="jb-hide"></div>`;
+            <div id="jb-view-retur" class="jb-hide"></div>
+            <div id="jb-view-stock" class="jb-hide"></div>`;
 
             // Data kunjungan sebelumnya langsung tampil, lalu disegarkan di latar belakang.
             if (_jubelioRows.length) { _jubelioUpdateLoadedAt(); renderJubelio(); }
@@ -8461,6 +8463,10 @@
             document.getElementById('jb-tab-order').classList.toggle('on', t === 'order');
             document.getElementById('jb-tab-retur').classList.toggle('on', t === 'retur');
             if (t === 'retur') jbRtInit();
+            const c = document.getElementById('jb-view-stock');
+            c.classList.toggle('jb-hide', t !== 'stock');
+            document.getElementById('jb-tab-stock').classList.toggle('on', t === 'stock');
+            if (t === 'stock') jbStInit();
         }
 
         // ---------- kamera ----------
@@ -8783,6 +8789,138 @@
                 box.innerHTML = `<div class="jb-panel"><div class="jb-panel-head"><span class="jb-count">Riwayat retur terakhir<small>${rows.length} dari ${j.total || 0}</small></span><button type="button" class="jb-link" onclick="document.getElementById('jb-rt-hist').classList.add('jb-hide')">Tutup</button></div>` +
                     (rows.length ? rows.map(r => `<div class="jb-rt-row"><div><div class="jb-rt-name">${escapeHtml(r.name || r.sku || r.code)} <span class="jb-rbadge ${escapeHtml(r.remark)}">${escapeHtml(r.remark)}</span></div><div class="jb-rt-meta">${escapeHtml(r.ts)}${r.orderNo ? ' · ' + escapeHtml(r.orderNo) : ''}${r.awb ? ' · ' + escapeHtml(r.awb) : ''}${r.note ? ' · ' + escapeHtml(r.note) : ''}</div></div><div class="jb-rt-name" style="text-align:right">×${escapeHtml(r.qty)}</div></div>`).join('') : '<div class="jb-empty"><b>Belum ada riwayat</b></div>') + '</div>';
             } catch (e) { box.innerHTML = `<div class="jb-panel"><div class="jb-error">Gagal memuat riwayat: ${escapeHtml(e.message || String(e))}</div></div>`; }
+        }
+
+        // =========================================================================
+        // STOCK RAK — scan kode rak > Tambahkan Item / Lihat Stock
+        // =========================================================================
+        let _jbSt = { rak: '', view: 'add', items: null, sel: null, qty: 1, busy: false, batch: null, seq: 0 };
+        const _jbStEl = id => document.getElementById(id);
+        function jbStMsg(id, type, text) { const el = _jbStEl(id); if (el) { el.className = 'jb-msg ' + (type || ''); el.textContent = text || ''; } }
+        function _jbStScanRow(id, ph, enter, cam) {
+            return `<div class="jb-scanrow">
+                <input id="${id}" type="text" inputmode="none" autocomplete="off" spellcheck="false" placeholder="${ph}" onkeydown="if(event.key==='Enter'){event.preventDefault();${enter}}" ${id === 'jb-st-q' ? 'oninput="jbStFilter()"' : ''}>
+                <button type="button" class="jb-btn" onclick="jbToggleKb('${id}', this)">Ketik</button>
+                <button type="button" class="jb-btn" onclick="${cam}">${JB_ICO.cam}<span>Kamera</span></button>
+            </div>`;
+        }
+        function jbStInit() {
+            const host = _jbStEl('jb-view-stock');
+            if (!host) return;
+            if (!_jbStEl('jb-st-rak')) {
+                _jbSt.items = null;
+                host.innerHTML = `
+                <div class="jb-rt-bar">
+                    <span class="jb-lbl">Kode Rak</span>
+                    ${_jbStScanRow('jb-st-rak', 'Scan / ketik kode rak', 'jbStRak(this.value)', 'jbStCamRak()')}
+                    <div id="jb-st-rmsg" class="jb-msg"></div>
+                </div>
+                <div id="jb-st-body"></div>`;
+                if (_jbSt.rak) jbStRak(_jbSt.rak);
+            }
+            setTimeout(() => { const i = _jbStEl(_jbSt.rak ? 'jb-st-q' : 'jb-st-rak'); if (i) i.focus(); }, 80);
+        }
+        function jbStCamRak() { jbCamOpen('Scan kode rak', c => { jbCamClose(); jbStRak(c); }); }
+        function jbStCamItem() { jbCamOpen('Scan produk', c => { jbCamClose(); jbStPick(c); }); }
+        function jbStRak(raw) {
+            const rak = String(raw || '').trim().toUpperCase();
+            if (!rak) return;
+            if (rak !== _jbSt.rak) { _jbSt.sel = null; _jbSt.qty = 1; _jbSt.batch = null; _jbSt.view = 'add'; }
+            _jbSt.rak = rak;
+            _jbStEl('jb-st-rak').value = '';
+            jbStMsg('jb-st-rmsg', 'ok', '✓ Rak aktif: ' + rak);
+            _jbBeep(true);
+            _jbStEl('jb-st-body').innerHTML = `
+                <div class="jb-tabs"><button type="button" id="jb-st-tadd" onclick="jbStView('add')">Tambahkan Item</button><button type="button" id="jb-st-tsee" onclick="jbStView('see')">Lihat Stock</button></div>
+                <div id="jb-st-add" class="jb-rt-bar">
+                    <span class="jb-lbl">Scan produk / cari ID atau Nama Barang</span>
+                    ${_jbStScanRow('jb-st-q', 'Scan / cari produk', 'jbStPick(this.value)', 'jbStCamItem()')}
+                    <div id="jb-st-imsg" class="jb-msg"></div>
+                    <span class="jb-lbl">Nama item</span>
+                    <select id="jb-st-sel" class="jb-in" style="width:100%;margin-bottom:.75rem" onchange="jbStSelect(this.value)"></select>
+                    <span class="jb-lbl">Qty</span>
+                    <div class="jb-stepq" style="margin-bottom:.9rem"><button type="button" onclick="jbStQty(_jbSt.qty-1)">−</button><input id="jb-st-qty" class="jb-in" style="width:6rem;text-align:center" type="number" inputmode="numeric" min="1" value="${_jbSt.qty}" onchange="jbStQty(this.value)"><button type="button" onclick="jbStQty(_jbSt.qty+1)">+</button></div>
+                    <button type="button" class="jb-pbtn" id="jb-st-save" onclick="jbStSave()">Simpan ke Rak</button>
+                </div>
+                <div id="jb-st-see"></div>`;
+            jbStView(_jbSt.view);
+            jbStLoadItems();
+        }
+        function jbStView(v) {
+            _jbSt.view = v;
+            _jbStEl('jb-st-tadd').classList.toggle('on', v === 'add');
+            _jbStEl('jb-st-tsee').classList.toggle('on', v === 'see');
+            _jbStEl('jb-st-add').classList.toggle('jb-hide', v !== 'add');
+            _jbStEl('jb-st-see').classList.toggle('jb-hide', v !== 'see');
+            if (v === 'see') jbStLoadStock();
+        }
+        async function jbStLoadItems() {
+            if (_jbSt.items) { jbStFilter(); return; }
+            jbStMsg('jb-st-imsg', 'warn', 'Memuat daftar produk…');
+            try {
+                const res = await fetchWithRetry(PO_GAS_URL + '?action=getStockRakItems&t=' + Date.now(), {}, 30000);
+                const j = await res.json();
+                if (!j.success) throw new Error(j.message || j.error || 'Gagal memuat produk');
+                _jbSt.items = j.items || [];
+                jbStMsg('jb-st-imsg', 'ok', _jbSt.items.length + ' produk siap dipilih');
+                jbStFilter();
+            } catch (e) { jbStMsg('jb-st-imsg', 'err', (e.message || String(e)) + ' — tap tab "Tambahkan Item" lagi setelah scan ulang rak.'); }
+        }
+        function _jbStMatches(q) {
+            const k = _jbNormCode(q), all = _jbSt.items || [];
+            return k ? all.filter(x => _jbNormCode(x.id).includes(k) || _jbNormCode(x.name).includes(k)) : all;
+        }
+        function jbStFilter() {
+            const sel = _jbStEl('jb-st-sel');
+            if (!sel || !_jbSt.items) return;
+            const list = _jbStMatches(_jbStEl('jb-st-q').value);
+            if (_jbSt.sel && !list.includes(_jbSt.sel)) list.unshift(_jbSt.sel);
+            sel.innerHTML = `<option value="">— Pilih item (${list.length}) —</option>` + list.map(x =>
+                `<option value="${_jbSt.items.indexOf(x)}"${x === _jbSt.sel ? ' selected' : ''}>${x.id ? escapeHtml(x.id) + ' — ' : ''}${escapeHtml(x.name)}</option>`).join('');
+        }
+        function jbStSelect(i) { _jbSt.sel = i === '' ? null : _jbSt.items[Number(i)]; _jbSt.qty = 1; _jbSt.batch = null; _jbStEl('jb-st-qty').value = 1; }
+        function jbStQty(v) { _jbSt.qty = Math.max(1, Math.min(99999, parseInt(v, 10) || 1)); _jbSt.batch = null; _jbStEl('jb-st-qty').value = _jbSt.qty; }
+        /** Scan produk: cocok ID / nama persis (atau satu-satunya hasil). Scan item yang sama = qty +1. */
+        function jbStPick(raw) {
+            const k = _jbNormCode(raw);
+            if (!k || !_jbSt.items) return;
+            const m = _jbStMatches(raw);
+            const hit = _jbSt.items.find(x => _jbNormCode(x.id) === k) || _jbSt.items.find(x => _jbNormCode(x.name) === k) || (m.length === 1 ? m[0] : null);
+            if (!hit) { _jbBeep(false); jbStMsg('jb-st-imsg', m.length ? 'warn' : 'err', m.length ? m.length + ' produk cocok — pilih di dropdown.' : 'Produk tidak ditemukan: ' + raw); jbStFilter(); return; }
+            _jbStEl('jb-st-q').value = '';
+            if (hit === _jbSt.sel) jbStQty(_jbSt.qty + 1); else { _jbSt.sel = hit; jbStQty(1); }
+            jbStFilter(); _jbBeep(true); jbStMsg('jb-st-imsg', 'ok', '✓ ' + hit.name + ' × ' + _jbSt.qty);
+        }
+        async function jbStSave() {
+            const it = _jbSt.sel, rak = _jbSt.rak, qty = _jbSt.qty;
+            if (_jbSt.busy) return;
+            if (!it) { showAlert('warning', 'Item belum dipilih', 'Scan atau pilih produk dulu.'); return; }
+            _jbSt.busy = true; showProgressOverlay('Menyimpan stock rak…');
+            if (!_jbSt.batch) _jbSt.batch = 'st_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+            const body = JSON.stringify({ action: 'simpanStockRak', token: sessionToken, batchId: _jbSt.batch, rak, id: it.id, name: it.name, qty });
+            const send = () => fetchWriteWithRetry(PO_GAS_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain' }, body }, 30000);
+            try {
+                let j; try { j = await send(); } catch (e) { if (e.isGasTimeout) j = await send(); else throw e; }
+                if (!j.success) throw new Error(j.message || 'Server menolak permintaan');
+                _jbSt.sel = null; jbStQty(1); jbStFilter();
+                jbStMsg('jb-st-imsg', 'ok', '✓ Tersimpan di rak ' + rak);
+                showToastAlert('success', 'Tersimpan', escapeHtml(it.name) + ' × ' + qty);
+            } catch (e) { showAlert('error', 'Gagal menyimpan', escapeHtml(e.message || String(e))); }
+            finally { _jbSt.busy = false; try { hideProgressOverlay(); } catch (e) { } }
+        }
+        async function jbStLoadStock() {
+            const box = _jbStEl('jb-st-see'), rak = _jbSt.rak, seq = ++_jbSt.seq;
+            box.innerHTML = '<div class="jb-panel"><div class="jb-empty">Memuat stock…</div></div>';
+            try {
+                const res = await fetchWithRetry(PO_GAS_URL + '?action=getStockRak&rak=' + encodeURIComponent(rak) + '&t=' + Date.now(), {}, 30000);
+                const j = await res.json();
+                if (!j.success) throw new Error(j.message || j.error || 'Gagal memuat stock');
+                if (seq !== _jbSt.seq) return;
+                const rows = j.rows || [], total = rows.reduce((a, r) => a + r.qty, 0);
+                box.innerHTML = `<div class="jb-panel"><div class="jb-panel-head"><span class="jb-count">Rak ${escapeHtml(rak)}<small>${rows.length} item · total ${total}</small></span><button type="button" class="jb-link" onclick="jbStLoadStock()">Muat ulang</button></div>` +
+                    (rows.length ? rows.map(r => `<div class="jb-rt-row" style="grid-template-columns:minmax(0,1fr) auto;align-items:center"><div><div class="jb-rt-name">${escapeHtml(r.name)}</div><div class="jb-rt-meta">${escapeHtml(r.id || '-')} · update ${escapeHtml(r.last)}</div></div><b style="font-size:1.2rem">${r.qty}</b></div>`).join('')
+                        : `<div class="jb-empty">${JB_ICO.inbox}<b>Rak masih kosong</b>Belum ada item tercatat.</div>`) + '</div>';
+            } catch (e) { if (seq === _jbSt.seq) box.innerHTML = `<div class="jb-panel"><div class="jb-error">Gagal memuat stock: ${escapeHtml(e.message || String(e))}</div></div>`; }
         }
 
         // =========================================================================
