@@ -4572,6 +4572,8 @@
                 document.getElementById('menu-process-inbound').classList.remove('hidden');
                 // Catalogue untuk ADMIN, PO_User, dan Warehouse
                 document.getElementById('menu-catalogue').classList.remove('hidden');
+                // Jubelio: Team Warehouse hanya dapat tab Stock
+                document.getElementById('menu-jubelio').classList.remove('hidden');
                 // Print Label (Label Produk) untuk ADMIN & Warehouse
                 document.getElementById('menu-print-label').classList.remove('hidden');
                 navTo(_getRestorePage('Process PO'));
@@ -5873,8 +5875,8 @@
                 return;
             }
             // ── AKSES KONTROL: Jubelio hanya untuk ADMIN ──
-            if (pageName === 'Jubelio' && currentUserRole !== 'ADMIN') {
-                showAlert('error', 'Akses Ditolak', 'Menu "Jubelio" hanya dapat diakses oleh Admin.');
+            if (pageName === 'Jubelio' && !(currentUserRole === 'ADMIN' || currentUserRole === 'WAREHOUSE')) {
+                showAlert('error', 'Akses Ditolak', 'Menu "Jubelio" hanya dapat diakses oleh Admin dan Team Warehouse.');
                 return;
             }
             // ── AKSES KONTROL: Request B2B/B2C (B2B & B2C) hanya untuk ADMIN ──
@@ -5933,7 +5935,7 @@
                 'Task Technician': 'Service Center - Task Technician',
                 'Form Service': 'Service Center - Form Service',
                 'List Paket': 'List Paket - Drop Off Mandiri',
-                'Jubelio': 'Jubelio - Order',
+                'Jubelio': 'Jubelio',
                 'Request B2B': 'Request B2B/B2C - B2B',
                 'Request B2C': 'Request B2B/B2C - B2C',
                 'Label Produk': 'Print Label - Label Produk',
@@ -8088,6 +8090,16 @@
         function jbToggleItems(i) { _jbExpanded[i] = !_jbExpanded[i]; renderJubelio(); }
 
         async function showJubelio() {
+            // Team Warehouse: hanya tab Stock (data order & retur tetap khusus ADMIN, tidak dimuat)
+            if (currentUserRole !== 'ADMIN') {
+                _jbTab = 'stock';
+                document.getElementById('content-area').innerHTML = `
+                <div class="jb-head"><div><h1 class="text-2xl sm:text-3xl font-semibold text-gray-700">Jubelio</h1><p class="jb-sub">Stock per rak</p></div></div>
+                <div class="jb-tabs"><button type="button" class="on">Stock</button></div>
+                <div id="jb-view-stock"></div>`;
+                jbStInit();
+                return;
+            }
             _jbStageFilter = 'baru'; _jbChannelFilter = ''; _jbStatusFilter = ''; _jbSort = 'auto'; _jbExpanded = {}; _jbTab = 'order';
             const skelRows = Array.from({ length: 5 }, () =>
                 `<tr>${'<td><span class="jb-skel" style="width:80%"></span></td>'.repeat(8)}</tr>`).join('');
