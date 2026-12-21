@@ -8870,26 +8870,45 @@
             const k = _jbNormCode(q), all = _jbSt.items || [];
             return k ? all.filter(x => _jbNormCode(x.id).includes(k) || _jbNormCode(x.name).includes(k)) : all;
         }
-        function jbStFilter() {
+        function jbStFilter(only) {
             const sel = _jbStEl('jb-st-sel');
             if (!sel || !_jbSt.items) return;
-            const list = _jbStMatches(_jbStEl('jb-st-q').value);
+            const list = Array.isArray(only) ? only.slice() : _jbStMatches(_jbStEl('jb-st-q').value);
             if (_jbSt.sel && !list.includes(_jbSt.sel)) list.unshift(_jbSt.sel);
             sel.innerHTML = `<option value="">— Pilih item (${list.length}) —</option>` + list.map(x =>
                 `<option value="${_jbSt.items.indexOf(x)}"${x === _jbSt.sel ? ' selected' : ''}>${x.id ? escapeHtml(x.id) + ' — ' : ''}${escapeHtml(x.name)}</option>`).join('');
         }
         function jbStSelect(i) { _jbSt.sel = i === '' ? null : _jbSt.items[Number(i)]; _jbSt.qty = 1; _jbSt.batch = null; _jbStEl('jb-st-qty').value = 1; }
         function jbStQty(v) { _jbSt.qty = Math.max(1, Math.min(99999, parseInt(v, 10) || 1)); _jbSt.batch = null; _jbStEl('jb-st-qty').value = _jbSt.qty; }
-        /** Scan produk: cocok ID / nama persis (atau satu-satunya hasil). Scan item yang sama = qty +1. */
+        /** Cari ID paling dekat: persis > diawali kode > mengandung kode > kode hasil scan mengandung ID (min. 4 karakter). */
+        function _jbStNearestId(k) {
+            const score = x => {
+                const id = _jbNormCode(x.id);
+                if (!id) return 0;
+                if (id === k) return 4;
+                if (id.startsWith(k)) return 3;
+                if (id.includes(k)) return 2;
+                return id.length >= 4 && k.includes(id) ? 1 : 0;
+            };
+            return (_jbSt.items || []).map(x => ({ x, s: score(x) })).filter(o => o.s)
+                .sort((a, b) => b.s - a.s || Math.abs(a.x.id.length - k.length) - Math.abs(b.x.id.length - k.length) || a.x.id.localeCompare(b.x.id, undefined, { numeric: true }))
+                .map(o => o.x);
+        }
+        /** Scan produk: otomatis pilih ID terdekat. Scan item yang sama = qty +1. */
         function jbStPick(raw) {
             const k = _jbNormCode(raw);
             if (!k || !_jbSt.items) return;
-            const m = _jbStMatches(raw);
-            const hit = _jbSt.items.find(x => _jbNormCode(x.id) === k) || _jbSt.items.find(x => _jbNormCode(x.name) === k) || (m.length === 1 ? m[0] : null);
-            if (!hit) { _jbBeep(false); jbStMsg('jb-st-imsg', m.length ? 'warn' : 'err', m.length ? m.length + ' produk cocok — pilih di dropdown.' : 'Produk tidak ditemukan: ' + raw); jbStFilter(); return; }
+            // kode 1-2 karakter terlalu pendek untuk ditebak: hanya terima yang persis
+            const near = k.length >= 3 ? _jbStNearestId(k) : _jbSt.items.filter(x => _jbNormCode(x.id) === k);
+            const byName = near.length ? [] : _jbStMatches(raw);
+            const hit = near[0] || _jbSt.items.find(x => _jbNormCode(x.name) === k) || (byName.length === 1 ? byName[0] : null);
+            if (!hit) { _jbBeep(false); jbStMsg('jb-st-imsg', byName.length ? 'warn' : 'err', byName.length ? byName.length + ' produk cocok — pilih di dropdown.' : 'Produk tidak ditemukan: ' + raw); jbStFilter(); return; }
+            const exact = _jbNormCode(hit.id) === k || _jbNormCode(hit.name) === k;
             _jbStEl('jb-st-q').value = '';
             if (hit === _jbSt.sel) jbStQty(_jbSt.qty + 1); else { _jbSt.sel = hit; jbStQty(1); }
-            jbStFilter(); _jbBeep(true); jbStMsg('jb-st-imsg', 'ok', '✓ ' + hit.name + ' × ' + _jbSt.qty);
+            jbStFilter(near.length > 1 ? near : undefined);
+            _jbBeep(true);
+            jbStMsg('jb-st-imsg', exact ? 'ok' : 'warn', (exact ? '✓ ' : 'Terdekat (cek dulu): ') + (hit.id ? hit.id + ' — ' : '') + hit.name + ' × ' + _jbSt.qty);
         }
         async function jbStSave() {
             const it = _jbSt.sel, rak = _jbSt.rak, qty = _jbSt.qty;
