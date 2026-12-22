@@ -8822,6 +8822,7 @@
             if (!_jbStEl('jb-st-rak')) {
                 _jbSt.items = null;
                 host.innerHTML = `
+                <button type="button" class="jb-pbtn" style="width:100%;margin-bottom:.8rem" onclick="jbStPdf(this)">⬇ Download PDF Hari Ini</button>
                 <div class="jb-rt-bar">
                     <span class="jb-lbl">Kode Rak</span>
                     ${_jbStScanRow('jb-st-rak', 'Scan / ketik kode rak', 'jbStRak(this.value)', 'jbStCamRak()')}
@@ -8938,6 +8939,76 @@
                 showToastAlert('success', 'Tersimpan', escapeHtml(it.name) + ' × ' + qty);
             } catch (e) { showAlert('error', 'Gagal menyimpan', escapeHtml(e.message || String(e))); }
             finally { _jbSt.busy = false; try { hideProgressOverlay(); } catch (e) { } }
+        }
+        // ── Download PDF: seluruh pencatatan stock rak hari ini (semua rak) ──
+        async function jbStPdf(btn) {
+            if (_jbSt.busy) return;
+            _jbSt.busy = true; if (btn) btn.disabled = true; showProgressOverlay('Menyiapkan PDF stock hari ini…');
+            try {
+                const [res] = await Promise.all([fetchWithRetry(PO_GAS_URL + '?action=getStockRakHari&t=' + Date.now(), {}, 30000), _ensureJsPDF()]);
+                const j = await res.json();
+                if (!j.success) throw new Error(j.message || j.error || 'Gagal memuat data');
+                const rows = j.rows || [];
+                if (!rows.length) { showAlert('info', 'Belum ada data', 'Belum ada pencatatan stock rak hari ini.'); return; }
+                const logoData = await loadImageAsDataURL(NOD_LOGO_URL);
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+                const pw = doc.internal.pageSize.getWidth(), ph = doc.internal.pageSize.getHeight(), mx = 14;
+                const tgl = new Date(j.date + 'T00:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
+                const cetak = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).replace('.', ':') + ' WIB';
+                const totalQty = rows.reduce((a, r) => a + r.qty, 0), jmlRak = new Set(rows.map(r => r.rak)).size;
+                const drawFrame = () => {
+                    try { doc.addImage(HEADER_BG_IMG, 'PNG', 0, 0, pw, 32); } catch (_) { }
+                    let lb = 18;
+                    if (logoData) { try { const d = getImageFitDims(logoData, 26, 14); doc.addImage(logoData.dataUrl, logoData.format, mx, 8, d.w, d.h); lb = 8 + d.h; } catch (_) { drawFallbackLogo(doc, mx); lb = 22; } }
+                    else { drawFallbackLogo(doc, mx); lb = 22; }
+                    doc.setFont('helvetica', 'italic'); doc.setFontSize(7.5); doc.setTextColor(120, 113, 108);
+                    doc.text('Your All-in-One Drink Maker', mx, lb + 4);
+                    doc.setTextColor(17, 24, 39); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
+                    doc.text('LAPORAN STOCK RAK HARIAN', pw - mx, 15, { align: 'right' });
+                    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(107, 114, 128);
+                    doc.text('Tanggal: ' + tgl, pw - mx, 21, { align: 'right' });
+                    doc.text('Dicetak: ' + cetak, pw - mx, 26, { align: 'right' });
+                    drawFooterBlock(doc, mx, pw, ph);
+                };
+                // Ringkasan
+                drawFrame();
+                const bw = (pw - mx * 2 - 8) / 3;
+                [['Total Pencatatan', rows.length], ['Jumlah Rak', jmlRak], ['Total Qty', totalQty]].forEach((s, i) => {
+                    const x = mx + i * (bw + 4);
+                    doc.setDrawColor(229, 231, 235); doc.setLineWidth(0.3); doc.roundedRect(x, 36, bw, 16, 1.5, 1.5);
+                    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(107, 114, 128); doc.text(s[0], x + 3, 41.5);
+                    doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(31, 41, 55); doc.text(String(s[1]), x + 3, 48.5);
+                });
+                doc.autoTable({
+                    startY: 57,
+                    head: [['No', 'Jam', 'Kode Rak', 'ID Barang', 'Nama Barang', 'Qty', 'Disimpan Oleh']],
+                    body: rows.map((r, i) => [i + 1, r.jam, r.rak, r.id || '-', r.name, r.qty, r.by || '-']),
+                    foot: [[{ content: 'TOTAL', colSpan: 5, styles: { halign: 'right' } }, totalQty, '']],
+                    showFoot: 'lastPage',
+                    styles: { font: 'helvetica', fontSize: 8, cellPadding: 2 },
+                    headStyles: { fillColor: [163, 124, 76], textColor: 255 },
+                    footStyles: { fillColor: [245, 245, 244], textColor: [31, 41, 55] },
+                    columnStyles: { 0: { cellWidth: 10 }, 1: { cellWidth: 16 }, 5: { halign: 'right', cellWidth: 14 } },
+                    margin: { top: 36, bottom: 36, left: mx, right: mx },
+                    didParseCell: d => { if (d.column.index === 5 && d.section !== 'body') d.cell.styles.halign = 'right'; },
+                    didDrawPage: d => { if (d.pageNumber > 1) drawFrame(); }
+                });
+                // Tanda tangan (pindah halaman bila tidak cukup tempat)
+                let y = doc.lastAutoTable.finalY + 14;
+                if (y + 32 > ph - 36) { doc.addPage(); drawFrame(); y = 46; }
+                doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(31, 41, 55);
+                [['Dibuat oleh,', 'Team Warehouse', mx + 10], ['Diperiksa oleh,', 'Admin', pw - mx - 50]].forEach(s => {
+                    doc.text(s[0], s[2] + 20, y, { align: 'center' });
+                    doc.line(s[2], y + 22, s[2] + 40, y + 22);
+                    doc.text(s[1], s[2] + 20, y + 27, { align: 'center' });
+                });
+                const n = doc.getNumberOfPages();
+                for (let p = 1; p <= n; p++) { doc.setPage(p); doc.setFontSize(7.5); doc.setTextColor(156, 163, 175); doc.text('Halaman ' + p + ' / ' + n, pw - mx, ph - 33, { align: 'right' }); doc.text('Generated by NOD Dashboard', mx, ph - 33); }
+                doc.save('Stock_Rak_' + j.date + '.pdf');
+                showToastAlert('success', 'PDF siap', rows.length + ' pencatatan hari ini');
+            } catch (e) { showAlert('error', 'Gagal membuat PDF', escapeHtml(e.message || String(e))); }
+            finally { _jbSt.busy = false; if (btn) btn.disabled = false; try { hideProgressOverlay(); } catch (_) { } }
         }
         async function jbStLoadStock() {
             const box = _jbStEl('jb-st-see'), rak = _jbSt.rak, seq = ++_jbSt.seq;
