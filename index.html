@@ -8850,15 +8850,18 @@
                     <span class="jb-lbl">Scan produk / cari ID atau Nama Barang</span>
                     ${_jbStScanRow('jb-st-q', 'Scan / cari produk', 'jbStPick(this.value)', 'jbStCamItem()')}
                     <div id="jb-st-imsg" class="jb-msg"></div>
+                    <div id="jb-st-exist" class="jb-msg"></div>
                     <span class="jb-lbl">Nama item</span>
                     <select id="jb-st-sel" class="jb-in" style="width:100%;margin-bottom:.75rem" onchange="jbStSelect(this.value)"></select>
                     <span class="jb-lbl">Qty</span>
                     <div class="jb-stepq" style="margin-bottom:.9rem"><button type="button" onclick="jbStQty(_jbSt.qty-1)">−</button><input id="jb-st-qty" class="jb-in" style="width:6rem;text-align:center" type="number" inputmode="numeric" min="1" value="${_jbSt.qty}" onchange="jbStQty(this.value)"><button type="button" onclick="jbStQty(_jbSt.qty+1)">+</button></div>
                     <button type="button" class="jb-pbtn" id="jb-st-save" onclick="jbStSave()">Simpan ke Rak</button>
+                    <div id="jb-st-cur" style="margin-top:1rem"></div>
                 </div>
                 <div id="jb-st-see"></div>`;
             jbStView(_jbSt.view);
             jbStLoadItems();
+            _jbSt.cur = []; jbStFetchRak();
         }
         function jbStView(v) {
             _jbSt.view = v;
@@ -8892,8 +8895,8 @@
             sel.innerHTML = `<option value="">— Pilih item (${list.length}) —</option>` + list.map(x =>
                 `<option value="${_jbSt.items.indexOf(x)}"${x === _jbSt.sel ? ' selected' : ''}>${x.id ? escapeHtml(x.id) + ' — ' : ''}${escapeHtml(x.name)}</option>`).join('');
         }
-        function jbStSelect(i) { _jbSt.sel = i === '' ? null : _jbSt.items[Number(i)]; _jbSt.qty = 1; _jbSt.batch = null; _jbStEl('jb-st-qty').value = 1; }
-        function jbStQty(v) { _jbSt.qty = Math.max(1, Math.min(99999, parseInt(v, 10) || 1)); _jbSt.batch = null; _jbStEl('jb-st-qty').value = _jbSt.qty; }
+        function jbStSelect(i) { _jbSt.sel = i === '' ? null : _jbSt.items[Number(i)]; _jbSt.qty = 1; _jbSt.batch = null; _jbStEl('jb-st-qty').value = 1; jbStUpdateExist(); }
+        function jbStQty(v) { _jbSt.qty = Math.max(1, Math.min(99999, parseInt(v, 10) || 1)); _jbSt.batch = null; _jbStEl('jb-st-qty').value = _jbSt.qty; jbStUpdateExist(); }
         /** Cari ID paling dekat: persis > diawali kode > mengandung kode > kode hasil scan mengandung ID (min. 4 karakter). */
         function _jbStNearestId(k) {
             const score = x => {
@@ -8923,6 +8926,7 @@
             jbStFilter(near.length > 1 ? near : undefined);
             _jbBeep(true);
             jbStMsg('jb-st-imsg', exact ? 'ok' : 'warn', (exact ? '✓ ' : 'Terdekat (cek dulu): ') + (hit.id ? hit.id + ' — ' : '') + hit.name + ' × ' + _jbSt.qty);
+            jbStUpdateExist();
         }
         async function jbStSave() {
             const it = _jbSt.sel, rak = _jbSt.rak, qty = _jbSt.qty;
@@ -8937,6 +8941,7 @@
                 if (!j.success) throw new Error(j.message || 'Server menolak permintaan');
                 _jbSt.sel = null; jbStQty(1); jbStFilter();
                 jbStMsg('jb-st-imsg', 'ok', '✓ Tersimpan di rak ' + rak);
+                await jbStFetchRak();
                 showToastAlert('success', 'Tersimpan', escapeHtml(it.name) + ' × ' + qty);
             } catch (e) { showAlert('error', 'Gagal menyimpan', escapeHtml(e.message || String(e))); }
             finally { _jbSt.busy = false; try { hideProgressOverlay(); } catch (e) { } }
@@ -9070,6 +9075,44 @@
                 showToastAlert('success', 'PDF siap', items.length + ' item, total ' + totalQty);
             } catch (e) { showAlert('error', 'Gagal membuat PDF', escapeHtml(e.message || String(e))); }
             finally { _jbSt.busy = false; if (btn) btn.disabled = false; try { hideProgressOverlay(); } catch (_) { } }
+        }
+        // ── Isi rak saat ini: tampil di tab Tambahkan Item, tap baris = tambah Qty item itu ──
+        const _jbStKey = x => (x.id || '') + '|' + x.name;
+        function _jbStCurOf(it) { return it ? (_jbSt.cur || []).find(r => _jbStKey(r) === _jbStKey(it)) : null; }
+        function jbStUpdateExist() {
+            const el = _jbStEl('jb-st-exist');
+            if (!el) return;
+            const it = _jbSt.sel, ex = _jbStCurOf(it);
+            if (!it) el.className = 'jb-msg', el.textContent = '';
+            else if (ex) { el.className = 'jb-msg warn'; el.textContent = 'Sudah ada di rak ' + _jbSt.rak + ': ' + ex.qty + ' → setelah simpan: ' + (ex.qty + _jbSt.qty); }
+            else { el.className = 'jb-msg'; el.textContent = 'Item baru di rak ' + _jbSt.rak; }
+            jbStRenderCur();
+        }
+        function jbStRenderCur() {
+            const box = _jbStEl('jb-st-cur');
+            if (!box) return;
+            const rows = _jbSt.cur || [];
+            if (!rows.length) { box.innerHTML = ''; return; }
+            box.innerHTML = `<span class="jb-lbl">Sudah ada di rak ${escapeHtml(_jbSt.rak)} (${rows.length} item) — tap untuk tambah Qty</span><div class="jb-panel">` +
+                rows.map((r, i) => `<div class="jb-rt-row" onclick="jbStPickRow(${i})" style="cursor:pointer;grid-template-columns:minmax(0,1fr) auto;align-items:center${_jbSt.sel && _jbStKey(r) === _jbStKey(_jbSt.sel) ? ';background:#fef3c7' : ''}"><div><div class="jb-rt-name">${escapeHtml(r.name)}</div><div class="jb-rt-meta">${escapeHtml(r.id || '-')}</div></div><b style="font-size:1.1rem">${r.qty}</b></div>`).join('') + '</div>';
+        }
+        function jbStPickRow(i) {
+            const r = (_jbSt.cur || [])[i];
+            if (!r || !_jbSt.items) return;
+            const it = _jbSt.items.find(x => _jbStKey(x) === _jbStKey(r));
+            if (!it) { showAlert('warning', 'Item tidak ada di master', 'Item ini tidak ditemukan di "List Category".'); return; }
+            _jbSt.sel = it; jbStQty(1); jbStFilter();
+            const q = _jbStEl('jb-st-qty'); if (q) { q.scrollIntoView({ block: 'center', behavior: 'smooth' }); q.focus(); q.select(); }
+        }
+        async function jbStFetchRak() {
+            const rak = _jbSt.rak;
+            try {
+                const res = await fetchWithRetry(PO_GAS_URL + '?action=getStockRak&rak=' + encodeURIComponent(rak) + '&t=' + Date.now(), {}, 30000);
+                const j = await res.json();
+                if (!j.success || rak !== _jbSt.rak) return;
+                _jbSt.cur = j.rows || [];
+                jbStUpdateExist();
+            } catch (e) { /* daftar isi rak hanya pelengkap; simpan tetap jalan */ }
         }
         async function jbStLoadStock() {
             const box = _jbStEl('jb-st-see'), rak = _jbSt.rak, seq = ++_jbSt.seq;
