@@ -9080,7 +9080,12 @@
             finally { _jbSt.busy = false; if (btn) btn.disabled = false; try { hideProgressOverlay(); } catch (_) { } }
         }
         // ── Isi rak saat ini: tampil di tab Tambahkan Item, tap baris = tambah Qty item itu ──
-        const _jbStExps = r => (r.exps && r.exps.length) ? ' · Exp ' + r.exps.map(e => escapeHtml(e.exp) + ' (' + e.qty + ')').join(', ') : '';
+        const _jbStExps = r => {
+            const p = [];
+            if (r.exps && r.exps.length) p.push('Exp ' + r.exps.map(e => escapeHtml(e.exp) + ' (' + e.qty + ')').join(', '));
+            if (r.noexp > 0) p.push('Belum ada Exp: ' + r.noexp);
+            return p.length ? ' · ' + p.join(' · ') : '';
+        };
         const _jbStKey = x => (x.id || '') + '|' + x.name;
         function _jbStCurOf(it) { return it ? (_jbSt.cur || []).find(r => _jbStKey(r) === _jbStKey(it)) : null; }
         function jbStUpdateExist() {
@@ -9120,17 +9125,52 @@
         }
         async function jbStLoadStock() {
             const box = _jbStEl('jb-st-see'), rak = _jbSt.rak, seq = ++_jbSt.seq;
+            _jbSt.ue = -1;
             box.innerHTML = '<div class="jb-panel"><div class="jb-empty">Memuat stock…</div></div>';
             try {
                 const res = await fetchWithRetry(PO_GAS_URL + '?action=getStockRak&rak=' + encodeURIComponent(rak) + '&t=' + Date.now(), {}, 30000);
                 const j = await res.json();
                 if (!j.success) throw new Error(j.message || j.error || 'Gagal memuat stock');
                 if (seq !== _jbSt.seq) return;
-                const rows = j.rows || [], total = rows.reduce((a, r) => a + r.qty, 0);
-                box.innerHTML = `<div class="jb-panel"><div class="jb-panel-head"><span class="jb-count">Rak ${escapeHtml(rak)}<small>${rows.length} item · total ${total}</small></span><button type="button" class="jb-link" onclick="jbStLoadStock()">Muat ulang</button></div>` +
-                    (rows.length ? rows.map(r => `<div class="jb-rt-row" style="grid-template-columns:minmax(0,1fr) auto;align-items:center"><div><div class="jb-rt-name">${escapeHtml(r.name)}</div><div class="jb-rt-meta">${escapeHtml(r.id || '-')} · update ${escapeHtml(r.last)}${_jbStExps(r)}</div></div><b style="font-size:1.2rem">${r.qty}</b></div>`).join('')
-                        : `<div class="jb-empty">${JB_ICO.inbox}<b>Rak masih kosong</b>Belum ada item tercatat.</div>`) + '</div>';
+                _jbSt.see = j.rows || [];
+                jbStRenderSee();
             } catch (e) { if (seq === _jbSt.seq) box.innerHTML = `<div class="jb-panel"><div class="jb-error">Gagal memuat stock: ${escapeHtml(e.message || String(e))}</div></div>`; }
+        }
+        function jbStRenderSee() {
+            const box = _jbStEl('jb-st-see');
+            if (!box) return;
+            const rows = _jbSt.see || [], total = rows.reduce((a, r) => a + r.qty, 0);
+            box.innerHTML = `<div class="jb-panel"><div class="jb-panel-head"><span class="jb-count">Rak ${escapeHtml(_jbSt.rak)}<small>${rows.length} item · total ${total}</small></span><button type="button" class="jb-link" onclick="jbStLoadStock()">Muat ulang</button></div>` +
+                (rows.length ? rows.map((r, i) => `<div class="jb-rt-row" style="grid-template-columns:minmax(0,1fr) auto;align-items:center"><div><div class="jb-rt-name">${escapeHtml(r.name)}</div><div class="jb-rt-meta">${escapeHtml(r.id || '-')} · update ${escapeHtml(r.last)}${_jbStExps(r)}</div></div><b style="font-size:1.2rem">${r.qty}</b>${_jbStUeBlock(r, i)}</div>`).join('')
+                    : `<div class="jb-empty">${JB_ICO.inbox}<b>Rak masih kosong</b>Belum ada item tercatat.</div>`) + '</div>';
+        }
+        /** Tombol "Update Exp" hanya muncul untuk item yang masih punya Qty tanpa Expired Date. */
+        function _jbStUeBlock(r, i) {
+            if (!(r.noexp > 0)) return '';
+            if (_jbSt.ue !== i) return `<div style="grid-column:1/-1"><button type="button" class="jb-btn" onclick="jbStUeOpen(${i})">Update Exp</button></div>`;
+            return `<div style="grid-column:1/-1;display:grid;gap:.5rem;padding:.7rem;border-radius:.7rem;background:#fef3c7">
+                <span class="jb-lbl" style="margin:0">Expired Date untuk ${r.noexp} unit yang belum punya Expired Date</span>
+                <input id="jb-st-ue-d" class="jb-in" type="date" style="width:100%">
+                <div style="display:flex;gap:.5rem"><button type="button" class="jb-pbtn" style="flex:1" onclick="jbStUeSave(${i})">Update</button><button type="button" class="jb-btn" onclick="jbStUeOpen(-1)">Batal</button></div>
+            </div>`;
+        }
+        function jbStUeOpen(i) { _jbSt.ue = i; jbStRenderSee(); if (i >= 0) { const d = _jbStEl('jb-st-ue-d'); if (d) d.focus(); } }
+        async function jbStUeSave(i) {
+            const r = (_jbSt.see || [])[i], d = _jbStEl('jb-st-ue-d'), exp = d ? d.value : '';
+            if (!r || _jbSt.busy) return;
+            if (!exp) { showAlert('warning', 'Expired Date kosong', 'Pilih tanggal dulu.'); return; }
+            _jbSt.busy = true; showProgressOverlay('Mengupdate Expired Date…');
+            const body = JSON.stringify({ action: 'updateStockRakExp', token: sessionToken, rak: _jbSt.rak, id: r.id, name: r.name, exp });
+            const send = () => fetchWriteWithRetry(PO_GAS_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain' }, body }, 30000);
+            let ok = false;
+            try {
+                let j; try { j = await send(); } catch (e) { if (e.isGasTimeout) j = await send(); else throw e; }
+                if (!j.success) throw new Error(j.message || 'Server menolak permintaan');
+                ok = true;
+                showToastAlert('success', 'Expired Date diupdate', escapeHtml(r.name) + (j.batch ? ' · ' + escapeHtml(j.batch) : ''));
+            } catch (e) { showAlert('error', 'Gagal update', escapeHtml(e.message || String(e))); }
+            finally { _jbSt.busy = false; try { hideProgressOverlay(); } catch (_) { } }
+            if (ok) { await jbStLoadStock(); jbStFetchRak(); }
         }
 
         // =========================================================================
