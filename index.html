@@ -8094,9 +8094,10 @@
             if (currentUserRole !== 'ADMIN') {
                 _jbTab = 'stock';
                 document.getElementById('content-area').innerHTML = `
-                <div class="jb-head"><div><h1 class="text-2xl sm:text-3xl font-semibold text-gray-700">Jubelio</h1><p class="jb-sub">Stock per rak</p></div></div>
-                <div class="jb-tabs"><button type="button" class="on">Stock</button></div>
-                <div id="jb-view-stock"></div>`;
+                <div class="jb-head"><div><h1 class="text-2xl sm:text-3xl font-semibold text-gray-700">Jubelio</h1><p class="jb-sub">Stock per rak &amp; Stock Damage</p></div></div>
+                <div class="jb-tabs"><button type="button" id="jb-tab-stock" class="on" onclick="jbSetTab('stock')">Stock</button><button type="button" id="jb-tab-damage" onclick="jbSetTab('damage')">Stock Damage</button></div>
+                <div id="jb-view-stock"></div>
+                <div id="jb-view-damage" class="jb-hide"></div>`;
                 jbStInit();
                 return;
             }
@@ -8122,6 +8123,7 @@
                 <button type="button" id="jb-tab-order" class="on" onclick="jbSetTab('order')">Order</button>
                 <button type="button" id="jb-tab-retur" onclick="jbSetTab('retur')">Inbound Retur</button>
                 <button type="button" id="jb-tab-stock" onclick="jbSetTab('stock')">Stock</button>
+                <button type="button" id="jb-tab-damage" onclick="jbSetTab('damage')">Stock Damage</button>
             </div>
 
             <div id="jb-view-order">
@@ -8162,7 +8164,8 @@
             </div>
             </div>
             <div id="jb-view-retur" class="jb-hide"></div>
-            <div id="jb-view-stock" class="jb-hide"></div>`;
+            <div id="jb-view-stock" class="jb-hide"></div>
+            <div id="jb-view-damage" class="jb-hide"></div>`;
 
             // Data kunjungan sebelumnya langsung tampil, lalu disegarkan di latar belakang.
             if (_jubelioRows.length) { _jubelioUpdateLoadedAt(); renderJubelio(); }
@@ -8468,17 +8471,14 @@
         // ---------- tab ----------
         function jbSetTab(t) {
             _jbTab = t;
-            const a = document.getElementById('jb-view-order'), b = document.getElementById('jb-view-retur');
-            if (!a || !b) return;
-            a.classList.toggle('jb-hide', t !== 'order');
-            b.classList.toggle('jb-hide', t !== 'retur');
-            document.getElementById('jb-tab-order').classList.toggle('on', t === 'order');
-            document.getElementById('jb-tab-retur').classList.toggle('on', t === 'retur');
+            ['order', 'retur', 'stock', 'damage'].forEach(k => {
+                const v = document.getElementById('jb-view-' + k), b = document.getElementById('jb-tab-' + k);
+                if (v) v.classList.toggle('jb-hide', k !== t);
+                if (b) b.classList.toggle('on', k === t);
+            });
             if (t === 'retur') jbRtInit();
-            const c = document.getElementById('jb-view-stock');
-            c.classList.toggle('jb-hide', t !== 'stock');
-            document.getElementById('jb-tab-stock').classList.toggle('on', t === 'stock');
             if (t === 'stock') jbStInit();
+            if (t === 'damage') jbDmInit();
         }
 
         // ---------- kamera ----------
@@ -8811,7 +8811,7 @@
         function jbStMsg(id, type, text) { const el = _jbStEl(id); if (el) { el.className = 'jb-msg ' + (type || ''); el.textContent = text || ''; } }
         function _jbStScanRow(id, ph, enter, cam) {
             return `<div class="jb-scanrow">
-                <input id="${id}" type="text" inputmode="none" autocomplete="off" spellcheck="false" placeholder="${ph}" onkeydown="if(event.key==='Enter'){event.preventDefault();${enter}}" ${id === 'jb-st-q' ? 'oninput="jbStFilter()"' : ''}>
+                <input id="${id}" type="text" inputmode="none" autocomplete="off" spellcheck="false" placeholder="${ph}" onkeydown="if(event.key==='Enter'){event.preventDefault();${enter}}" ${id === 'jb-st-q' ? 'oninput="jbStFilter()"' : id === 'jb-dm-q' ? 'oninput="jbDmFilter()"' : ''}>
                 <button type="button" class="jb-btn" onclick="jbToggleKb('${id}', this)">Ketik</button>
                 <button type="button" class="jb-btn" onclick="${cam}">${JB_ICO.cam}<span>Kamera</span></button>
             </div>`;
@@ -9127,6 +9127,125 @@
                     (rows.length ? rows.map(r => `<div class="jb-rt-row" style="grid-template-columns:minmax(0,1fr) auto;align-items:center"><div><div class="jb-rt-name">${escapeHtml(r.name)}</div><div class="jb-rt-meta">${escapeHtml(r.id || '-')} · update ${escapeHtml(r.last)}</div></div><b style="font-size:1.2rem">${r.qty}</b></div>`).join('')
                         : `<div class="jb-empty">${JB_ICO.inbox}<b>Rak masih kosong</b>Belum ada item tercatat.</div>`) + '</div>';
             } catch (e) { if (seq === _jbSt.seq) box.innerHTML = `<div class="jb-panel"><div class="jb-error">Gagal memuat stock: ${escapeHtml(e.message || String(e))}</div></div>`; }
+        }
+
+        // =========================================================================
+        // STOCK DAMAGE — scan produk, Qty, foto bukti (logo NOD + timestamp) > spreadsheet
+        // =========================================================================
+        let _jbDm = { sel: null, qty: 1, photo: null, busy: false, batch: null, logo: null };
+        const _jbDmEl = id => document.getElementById(id);
+        function jbDmMsg(type, text) { jbStMsg('jb-dm-msg', type, text); }
+        function jbDmInit() {
+            const host = _jbDmEl('jb-view-damage');
+            if (!host) return;
+            if (!_jbDmEl('jb-dm-q')) {
+                host.innerHTML = `
+                <div class="jb-rt-bar">
+                    <span class="jb-lbl">Scan produk / cari ID atau Nama Barang</span>
+                    ${_jbStScanRow('jb-dm-q', 'Scan / cari produk', 'jbDmPick(this.value)', 'jbDmCam()')}
+                    <div id="jb-dm-msg" class="jb-msg"></div>
+                    <span class="jb-lbl">Nama item</span>
+                    <select id="jb-dm-sel" class="jb-in" style="width:100%;margin-bottom:.75rem" onchange="jbDmSelect(this.value)"></select>
+                    <span class="jb-lbl">Qty rusak</span>
+                    <div class="jb-stepq" style="margin-bottom:.9rem"><button type="button" onclick="jbDmQty(_jbDm.qty-1)">−</button><input id="jb-dm-qty" class="jb-in" style="width:6rem;text-align:center" type="number" inputmode="numeric" min="1" value="${_jbDm.qty}" onchange="jbDmQty(this.value)"><button type="button" onclick="jbDmQty(_jbDm.qty+1)">+</button></div>
+                    <span class="jb-lbl">Foto bukti</span>
+                    <input id="jb-dm-file" type="file" accept="image/*" capture="environment" class="jb-hide" onchange="jbDmPhoto(this)">
+                    <button type="button" class="jb-btn" style="width:100%;margin-bottom:.6rem" onclick="_jbDmEl('jb-dm-file').click()">${JB_ICO.cam}<span>Ambil Foto</span></button>
+                    <img id="jb-dm-img" alt="Foto bukti" style="display:none;max-width:100%;border-radius:.7rem;margin-bottom:.9rem">
+                    <button type="button" class="jb-pbtn" id="jb-dm-save" onclick="jbDmSave()">Simpan ke Spreadsheet</button>
+                </div>`;
+            }
+            jbDmLoadItems();
+            setTimeout(() => { const i = _jbDmEl('jb-dm-q'); if (i) i.focus(); }, 80);
+        }
+        async function jbDmLoadItems() {
+            if (_jbSt.items) { jbDmFilter(); return; }
+            jbDmMsg('warn', 'Memuat daftar produk…');
+            try {
+                const res = await fetchWithRetry(PO_GAS_URL + '?action=getStockRakItems&t=' + Date.now(), {}, 30000);
+                const j = await res.json();
+                if (!j.success) throw new Error(j.message || j.error || 'Gagal memuat produk');
+                _jbSt.items = j.items || [];
+                jbDmMsg('ok', _jbSt.items.length + ' produk siap dipilih');
+                jbDmFilter();
+            } catch (e) { jbDmMsg('err', (e.message || String(e)) + ' — buka ulang tab ini untuk mencoba lagi.'); }
+        }
+        function jbDmFilter(only) {
+            const sel = _jbDmEl('jb-dm-sel');
+            if (!sel || !_jbSt.items) return;
+            const list = Array.isArray(only) ? only.slice() : _jbStMatches(_jbDmEl('jb-dm-q').value);
+            if (_jbDm.sel && !list.includes(_jbDm.sel)) list.unshift(_jbDm.sel);
+            sel.innerHTML = `<option value="">— Pilih item (${list.length}) —</option>` + list.map(x =>
+                `<option value="${_jbSt.items.indexOf(x)}"${x === _jbDm.sel ? ' selected' : ''}>${x.id ? escapeHtml(x.id) + ' — ' : ''}${escapeHtml(x.name)}</option>`).join('');
+        }
+        function jbDmSelect(i) { _jbDm.sel = i === '' ? null : _jbSt.items[Number(i)]; jbDmQty(1); }
+        function jbDmQty(v) { _jbDm.qty = Math.max(1, Math.min(99999, parseInt(v, 10) || 1)); _jbDm.batch = null; _jbDmEl('jb-dm-qty').value = _jbDm.qty; }
+        function jbDmCam() { jbCamOpen('Scan produk', c => { jbCamClose(); jbDmPick(c); }); }
+        /** Scan produk: otomatis pilih ID terdekat (aturan sama dengan tab Stock). Scan item yang sama = qty +1. */
+        function jbDmPick(raw) {
+            const k = _jbNormCode(raw);
+            if (!k || !_jbSt.items) return;
+            const near = k.length >= 3 ? _jbStNearestId(k) : _jbSt.items.filter(x => _jbNormCode(x.id) === k);
+            const byName = near.length ? [] : _jbStMatches(raw);
+            const hit = near[0] || _jbSt.items.find(x => _jbNormCode(x.name) === k) || (byName.length === 1 ? byName[0] : null);
+            if (!hit) { _jbBeep(false); jbDmMsg(byName.length ? 'warn' : 'err', byName.length ? byName.length + ' produk cocok — pilih di dropdown.' : 'Produk tidak ditemukan: ' + raw); jbDmFilter(); return; }
+            const exact = _jbNormCode(hit.id) === k || _jbNormCode(hit.name) === k;
+            _jbDmEl('jb-dm-q').value = '';
+            if (hit === _jbDm.sel) jbDmQty(_jbDm.qty + 1); else { _jbDm.sel = hit; jbDmQty(1); }
+            jbDmFilter(near.length > 1 ? near : undefined);
+            _jbBeep(true);
+            jbDmMsg(exact ? 'ok' : 'warn', (exact ? '✓ ' : 'Terdekat (cek dulu): ') + (hit.id ? hit.id + ' — ' : '') + hit.name + ' × ' + _jbDm.qty);
+        }
+        function _jbDmLoadImg(src) { return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('Gambar tidak bisa dibaca')); i.src = src; }); }
+        /** Perkecil foto (maks 1000px) lalu tempel logo NOD + timestamp WIB di pojok kiri bawah. */
+        async function _jbDmStamp(file) {
+            const url = URL.createObjectURL(file);
+            let img; try { img = await _jbDmLoadImg(url); } finally { URL.revokeObjectURL(url); }
+            const sc = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight));
+            const w = Math.round(img.naturalWidth * sc), h = Math.round(img.naturalHeight * sc);
+            const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+            const g = cv.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+            if (_jbDm.logo === null) { try { const l = await loadImageAsDataURL(NOD_LOGO_URL); _jbDm.logo = l ? await _jbDmLoadImg(l.dataUrl) : false; } catch (_) { _jbDm.logo = false; } }
+            const tz = 'Asia/Jakarta', now = new Date();
+            const ts = now.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', timeZone: tz }) + ' ' +
+                now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: tz }).replace(/\./g, ':') + ' WIB';
+            const fs = Math.max(13, Math.round(w * 0.03)), pad = Math.round(fs * 0.6), lh = Math.round(fs * 2);
+            g.font = '600 ' + fs + 'px Helvetica, Arial, sans-serif';
+            const lg = _jbDm.logo, lw = lg ? Math.round(lh * lg.naturalWidth / lg.naturalHeight) : Math.round(g.measureText('nod.').width);
+            const tw = g.measureText(ts).width, bw = pad * 3 + lw + tw, bh = lh + pad * 2, bx = pad, by = h - pad - bh;
+            g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillRect(bx, by, bw, bh);
+            if (lg) g.drawImage(lg, bx + pad, by + pad, lw, lh); else { g.fillStyle = '#a37c4c'; g.textBaseline = 'middle'; g.fillText('nod.', bx + pad, by + bh / 2); }
+            g.fillStyle = '#1f2937'; g.textBaseline = 'middle'; g.fillText(ts, bx + pad * 2 + lw, by + bh / 2);
+            return cv.toDataURL('image/jpeg', 0.72);
+        }
+        async function jbDmPhoto(inp) {
+            const f = inp.files && inp.files[0]; inp.value = '';
+            if (!f) return;
+            try {
+                showProgressOverlay('Memproses foto…');
+                _jbDm.photo = await _jbDmStamp(f); _jbDm.batch = null;
+                const im = _jbDmEl('jb-dm-img'); im.src = _jbDm.photo; im.style.display = 'block';
+            } catch (e) { showAlert('error', 'Foto gagal diproses', escapeHtml(e.message || String(e))); }
+            finally { try { hideProgressOverlay(); } catch (_) { } }
+        }
+        async function jbDmSave() {
+            const it = _jbDm.sel, qty = _jbDm.qty;
+            if (_jbDm.busy) return;
+            if (!it) { showAlert('warning', 'Item belum dipilih', 'Scan atau pilih produk dulu.'); return; }
+            if (!_jbDm.photo) { showAlert('warning', 'Foto bukti belum ada', 'Ambil foto bukti kerusakan dulu.'); return; }
+            _jbDm.busy = true; showProgressOverlay('Menyimpan stock damage…');
+            if (!_jbDm.batch) _jbDm.batch = 'dm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+            const body = JSON.stringify({ action: 'simpanStockDamage', token: sessionToken, batchId: _jbDm.batch, id: it.id, name: it.name, qty, photo: _jbDm.photo });
+            const send = () => fetchWriteWithRetry(PO_GAS_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain' }, body }, 60000);
+            try {
+                let j; try { j = await send(); } catch (e) { if (e.isGasTimeout) j = await send(); else throw e; }
+                if (!j.success) throw new Error(j.message || 'Server menolak permintaan');
+                _jbDm.sel = null; _jbDm.photo = null; jbDmQty(1); jbDmFilter();
+                const im = _jbDmEl('jb-dm-img'); im.removeAttribute('src'); im.style.display = 'none';
+                jbDmMsg('ok', '✓ Tersimpan: ' + it.name + ' × ' + qty);
+                showToastAlert('success', 'Tersimpan', escapeHtml(it.name) + ' × ' + qty);
+            } catch (e) { showAlert('error', 'Gagal menyimpan', escapeHtml(e.message || String(e))); }
+            finally { _jbDm.busy = false; try { hideProgressOverlay(); } catch (_) { } }
         }
 
         // =========================================================================
