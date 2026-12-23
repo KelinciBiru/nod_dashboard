@@ -9133,6 +9133,7 @@
                 if (!j.success) throw new Error(j.message || j.error || 'Gagal memuat stock');
                 if (seq !== _jbSt.seq) return;
                 _jbSt.see = j.rows || [];
+                _jbSt.seeErr = j.summaryError || '';
                 jbStRenderSee();
             } catch (e) { if (seq === _jbSt.seq) box.innerHTML = `<div class="jb-panel"><div class="jb-error">Gagal memuat stock: ${escapeHtml(e.message || String(e))}</div></div>`; }
         }
@@ -9140,8 +9141,9 @@
             const box = _jbStEl('jb-st-see');
             if (!box) return;
             const rows = _jbSt.see || [], total = rows.reduce((a, r) => a + r.qty, 0);
-            box.innerHTML = `<div class="jb-panel"><div class="jb-panel-head"><span class="jb-count">Rak ${escapeHtml(_jbSt.rak)}<small>${rows.length} item · total ${total}</small></span><button type="button" class="jb-link" onclick="jbStLoadStock()">Muat ulang</button></div>` +
-                (rows.length ? rows.map((r, i) => `<div class="jb-rt-row" style="grid-template-columns:minmax(0,1fr) auto;align-items:center"><div><div class="jb-rt-name">${escapeHtml(r.name)}</div><div class="jb-rt-meta">${escapeHtml(r.id || '-')} · update ${escapeHtml(r.last)}${_jbStExps(r)}</div></div><b style="font-size:1.2rem">${r.qty}</b>${_jbStUeBlock(r, i)}</div>`).join('')
+            const warn = _jbSt.seeErr ? `<div class="jb-msg warn">Stock Akhir tidak bisa dimuat: ${escapeHtml(_jbSt.seeErr)}</div>` : '';
+            box.innerHTML = `<div class="jb-panel"><div class="jb-panel-head"><span class="jb-count">Rak ${escapeHtml(_jbSt.rak)}<small>${rows.length} item · tercatat di rak ${total}</small></span><button type="button" class="jb-link" onclick="jbStLoadStock()">Muat ulang</button></div>` + warn +
+                (rows.length ? rows.map((r, i) => `<div class="jb-rt-row" style="grid-template-columns:minmax(0,1fr) auto;align-items:center"><div><div class="jb-rt-name">${escapeHtml(r.name)}</div><div class="jb-rt-meta">${escapeHtml(r.id || '-')} · Tercatat di rak: ${r.qty} · update ${escapeHtml(r.last)}${_jbStExps(r)}</div></div><div style="text-align:right"><b style="font-size:1.2rem">${r.stockAkhir == null ? '-' : r.stockAkhir}</b><div class="jb-rt-meta">Stock Akhir</div></div>${_jbStUeBlock(r, i)}</div>`).join('')
                     : `<div class="jb-empty">${JB_ICO.inbox}<b>Rak masih kosong</b>Belum ada item tercatat.</div>`) + '</div>';
         }
         /** Tombol "Update Exp" hanya muncul untuk item yang masih punya Qty tanpa Expired Date. */
