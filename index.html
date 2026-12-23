@@ -9470,7 +9470,7 @@
                 let j; try { j = await send(); } catch (e) { if (e.isGasTimeout) j = await send(); else throw e; }
                 if (!j.success) throw new Error(j.message || 'Server menolak permintaan');
                 ok = true;
-                showToastAlert('success', 'Expired Date diupdate', escapeHtml(r.name) + (j.batch ? ' · ' + escapeHtml(j.batch) : ''));
+                showToastAlert('success', 'Expired Date diupdate', escapeHtml(r.name) + (j.batch ? ' · ' + escapeHtml(j.batch) : '') + (j.inbound === 0 ? ' · tidak ada baris cocok di sheet Inbound' : j.inbound ? ' · Inbound: ' + j.inbound + ' baris' : ''));
             } catch (e) { showAlert('error', 'Gagal update', escapeHtml(e.message || String(e))); }
             finally { _jbSt.busy = false; try { hideProgressOverlay(); } catch (_) { } }
             if (ok) { await jbStLoadStock(); jbStFetchRak(); }
