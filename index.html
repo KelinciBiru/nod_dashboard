@@ -3127,6 +3127,8 @@
                                 class="sub-item w-full text-left px-2 py-2 text-sm text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition">Proses PO Masuk</button>
                             <button id="sub-pio-inbound" onclick="navTo('PIO Inbound')"
                                 class="sub-item w-full text-left px-2 py-2 text-sm text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition">Proses Inbound</button>
+                            <button id="sub-pio-outbound" onclick="navTo('PIO Outbound')"
+                                class="sub-item w-full text-left px-2 py-2 text-sm text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition">Proses Outbound</button>
                         </div>
                     </div>
 
@@ -5818,7 +5820,8 @@
                     (pageName === 'Request B2B' && el.id === 'sub-request-b2b') ||
                     (pageName === 'Request B2C' && el.id === 'sub-request-b2c') ||
                     (pageName === 'PIO PO Masuk' && el.id === 'sub-pio-po') ||
-                    (pageName === 'PIO Inbound' && el.id === 'sub-pio-inbound')) {
+                    (pageName === 'PIO Inbound' && el.id === 'sub-pio-inbound') ||
+                    (pageName === 'PIO Outbound' && el.id === 'sub-pio-outbound')) {
                     el.classList.add('bg-amber-500', 'text-white', 'font-bold');
                     el.classList.remove('text-gray-700', 'text-gray-500');
                 }
@@ -5967,6 +5970,7 @@
                 'Jubelio': 'Jubelio',
                 'PIO PO Masuk': 'Proses In/Out - Proses PO Masuk',
                 'PIO Inbound': 'Proses In/Out - Proses Inbound',
+                'PIO Outbound': 'Proses In/Out - Proses Outbound',
                 'Request B2B': 'Request B2B/B2C - B2B',
                 'Request B2C': 'Request B2B/B2C - B2C',
                 'Label Produk': 'Print Label - Label Produk',
@@ -6049,6 +6053,7 @@
                 case 'Jubelio': await showJubelio(); break;
                 case 'PIO PO Masuk': showPioPO(); break;
                 case 'PIO Inbound': await showPioInbound(); break;
+                case 'PIO Outbound': showPioOutbound(); break;
                 case 'Request B2B': await showRequestB2BB2C('B2B'); break;
                 case 'Request B2C': await showRequestB2BB2C('B2C'); break;
                 case 'Label Produk': await showPrintLabel(); break;
@@ -8033,7 +8038,73 @@
         // =========================================================================
         // MENU: PROSES IN/OUT — PO Masuk & Inbound WH Klapa Nunggal (khusus ADMIN)
         // =========================================================================
-        let _pio = { po: null, inb: null, master: {} };
+        let _pio = { po: null, inb: null, out: null, master: {} };
+
+        function showPioOutbound() {
+            _pio.out = null;
+            document.getElementById('content-area').innerHTML = `
+                <h1 class="text-2xl font-semibold text-gray-700 mb-4">Proses Outbound</h1>
+                <label class="block md:w-1/2 text-sm font-semibold text-gray-600 mb-4">Import Excel (.xlsx)<input type="file" accept=".xlsx" onchange="pioImportXlsx(this)" class="${_PIO_INPUT} mt-1"></label>
+                <div id="pio-result"></div>`;
+        }
+
+        async function pioImportXlsx(input) {
+            const file = input.files && input.files[0];
+            const box = document.getElementById('pio-result');
+            if (!file) return;
+            _pio.out = null;
+            box.innerHTML = '<p class="text-sm text-gray-500">Membaca Excel...</p>';
+            try {
+                await _ensureXlsx();
+                const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
+                const d = _pioParseSales(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }));
+                if (!box.isConnected) return;
+                _pio.out = d;
+                box.innerHTML = _pioSummary(d, 'out') +
+                    (d.batal ? `<p class="text-sm text-red-600 mb-2">${d.batal} baris berstatus batal tidak diikutkan.</p>` : '') +
+                    _pioTable(['SKU', 'Nama Barang', 'QTY', 'Tanggal', 'No Pesanan', 'Lokasi'],
+                        d.rows.map(r => [r.sku, r.name, r.qty, r.tanggal.slice(0, 16), r.order, r.lokasi]));
+            } catch (err) {
+                box.innerHTML = '';
+                showAlert('error', 'Import Gagal', err.message);
+            } finally {
+                input.value = '';
+            }
+        }
+
+        /** Baris Excel "Daftar Penjualan Barang" (array 2D) → data Outbound. */
+        function _pioParseSales(aoa) {
+            const norm = v => String(v == null ? '' : v).replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').trim();
+            const need = ['SKU', 'Nama Barang', 'QTY', 'Tanggal', 'No Pesanan', 'Lokasi'];
+            const h = aoa.findIndex(r => need.every(n => r.some(c => norm(c).toLowerCase() === n.toLowerCase())));
+            if (h === -1) throw new Error('Format Excel tidak dikenali. Wajib ada kolom: ' + need.join(', ') + '.');
+            const head = aoa[h].map(c => norm(c).toLowerCase());
+            const at = (r, n) => r[head.indexOf(n.toLowerCase())];
+            const p = n => String(n).padStart(2, '0');
+            const date = v => {
+                if (typeof v === 'number') {
+                    const d = XLSX.SSF.parse_date_code(v);
+                    return d ? `${d.y}-${p(d.m)}-${p(d.d)} ${p(d.H)}:${p(d.M)}:${p(Math.floor(d.S))}` : '';
+                }
+                const s = norm(v);
+                let m = s.match(/^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?/);
+                if (m) return `${m[1]}-${m[2]}-${m[3]} ${m[4] || '00'}:${m[5] || '00'}:${m[6] || '00'}`;
+                m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:\s+(\d{1,2})[:.](\d\d)(?:[:.](\d\d))?)?/);
+                return m ? `${m[3]}-${p(m[2])}-${p(m[1])} ${p(m[4] || 0)}:${m[5] || '00'}:${m[6] || '00'}` : '';
+            };
+            let batal = 0;
+            const rows = [];
+            aoa.slice(h + 1).forEach((r, i) => {
+                if (!r.some(c => norm(c))) return;
+                if (head.includes('status') && /cancel|batal/i.test(norm(at(r, 'Status')))) { batal++; return; }
+                const row = { sku: norm(at(r, 'SKU')), name: norm(at(r, 'Nama Barang')), qty: Number(at(r, 'QTY')) || 0,
+                    tanggal: date(at(r, 'Tanggal')), order: norm(at(r, 'No Pesanan')), lokasi: norm(at(r, 'Lokasi')) };
+                if (!row.sku || row.qty <= 0 || !row.tanggal || !row.order) throw new Error('Baris ' + (h + i + 2) + ' tidak lengkap (SKU / QTY / Tanggal / No Pesanan).');
+                rows.push(row);
+            });
+            if (!rows.length) throw new Error('Tidak ada data penjualan di file ini.');
+            return { rows, batal };
+        }
 
         async function _pioReadPdf(file) {
             await _ensurePdfJs();
@@ -8110,9 +8181,9 @@
             }
         }
 
-        function _pioSummary(d) {
+        function _pioSummary(d, type) {
             return `<div class="flex flex-wrap items-center justify-between gap-2 mb-2"><p class="text-sm text-gray-600">${d.rows.length} baris · total qty ${d.rows.reduce((a, r) => a + r.qty, 0).toLocaleString('id-ID')}</p>
-                <button id="pio-save" class="${_PIO_BTN}" onclick="pioSave('${d.po ? 'po' : 'inb'}')">Simpan ke Spreadsheet</button></div>`;
+                <button id="pio-save" class="${_PIO_BTN}" onclick="pioSave('${type || (d.po ? 'po' : 'inb')}')">Simpan ke Spreadsheet</button></div>`;
         }
 
         function _pioRenderPO() {
@@ -8132,9 +8203,9 @@
             const d = _pio[type];
             const btn = document.getElementById('pio-save');
             if (!d || !btn || (btn.disabled && !force)) return;
-            const payload = Object.assign({ action: type === 'po' ? 'simpanPioPO' : 'simpanPioInbound', token: sessionToken, force: !!force }, d);
+            const payload = Object.assign({ action: { po: 'simpanPioPO', inb: 'simpanPioInbound', out: 'simpanPioOutbound' }[type], token: sessionToken, force: !!force }, d);
             if (type === 'po') payload.tagihan = document.getElementById('pio-tagihan').value.trim();
-            else {
+            else if (type === 'inb') {
                 payload.po = document.getElementById('pio-po').value;
                 if (!payload.po) return showAlert('error', 'Belum Lengkap', 'Pilih No PO dulu.');
             }
@@ -8150,7 +8221,9 @@
                 }
                 if (!j.success) throw new Error(j.message || j.error || 'Gagal menyimpan.');
                 done = true;
-                showAlert('success', 'Tersimpan', j.saved + ' baris masuk ke spreadsheet.');
+                showAlert(j.unknown && j.unknown.length ? 'warning' : 'success', 'Tersimpan', j.saved + ' baris masuk ke spreadsheet.' +
+                    (j.skipped ? ' ' + j.skipped + ' baris dilewati (No. Pesanan sudah ada).' : '') +
+                    (j.unknown && j.unknown.length ? ' SKU tidak ada di sheet "Summary", stoknya belum terhitung: ' + j.unknown.join(', ') : ''));
             } catch (err) {
                 showAlert('error', 'Gagal', err.message);
             } finally {
