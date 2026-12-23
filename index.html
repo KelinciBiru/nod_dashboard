@@ -3110,6 +3110,26 @@
                         Jubelio
                     </button>
 
+                    <!-- Proses In/Out (khusus ADMIN) -->
+                    <div id="menu-proses-inout" class="hidden">
+                        <button onclick="toggleSubMenu('pio-sub','arrow-pio')"
+                            class="nav-item w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-gray-700 hover:bg-amber-50 hover:text-amber-600 font-semibold text-sm transition">
+                            <div class="flex items-center gap-3">
+                                <svg class="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                </svg>
+                                <span>Proses In/Out</span>
+                            </div>
+                            <span id="arrow-pio" class="text-xs">▼</span>
+                        </button>
+                        <div id="pio-sub" class="hidden ml-7 mt-1 space-y-0.5 border-l-2 border-amber-100 pl-3">
+                            <button id="sub-pio-po" onclick="navTo('PIO PO Masuk')"
+                                class="sub-item w-full text-left px-2 py-2 text-sm text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition">Proses PO Masuk</button>
+                            <button id="sub-pio-inbound" onclick="navTo('PIO Inbound')"
+                                class="sub-item w-full text-left px-2 py-2 text-sm text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition">Proses Inbound</button>
+                        </div>
+                    </div>
+
                 </nav>
 
                 <!-- Footer sidebar: role info -->
@@ -4535,7 +4555,7 @@
             // seharusnya tidak boleh. Pola deny-by-default ini menutup celah itu.
             ['menu-dashboard', 'menu-inventory', 'menu-plan-task', 'menu-maintenance',
                 'menu-po', 'menu-process-po', 'menu-scan-sn', 'menu-process-inbound', 'menu-team-delivery',
-                'menu-catalogue', 'menu-service-center', 'menu-list-paket', 'menu-jubelio', 'menu-request-b2b-b2c', 'menu-print-label'
+                'menu-catalogue', 'menu-service-center', 'menu-list-paket', 'menu-jubelio', 'menu-proses-inout', 'menu-request-b2b-b2c', 'menu-print-label'
             ].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.classList.add('hidden');
@@ -4671,6 +4691,8 @@
                 document.getElementById('menu-list-paket').classList.remove('hidden');
                 // Jubelio hanya untuk ADMIN
                 document.getElementById('menu-jubelio').classList.remove('hidden');
+                // Proses In/Out hanya untuk ADMIN
+                document.getElementById('menu-proses-inout').classList.remove('hidden');
                 // Request B2B/B2C (sub-menu B2B & B2C) hanya untuk ADMIN
                 document.getElementById('menu-request-b2b-b2c').classList.remove('hidden');
                 // Print Label (Label Produk) untuk ADMIN & Warehouse
@@ -4838,7 +4860,7 @@
             // berikutnya (mis. sekilas ke-flash sebelum startApp() menata ulang).
             ['menu-dashboard', 'menu-inventory', 'menu-plan-task', 'menu-maintenance',
                 'menu-po', 'menu-process-po', 'menu-scan-sn', 'menu-process-inbound', 'menu-team-delivery',
-                'menu-catalogue', 'menu-service-center', 'menu-list-paket', 'menu-jubelio', 'menu-request-b2b-b2c', 'menu-print-label'
+                'menu-catalogue', 'menu-service-center', 'menu-list-paket', 'menu-jubelio', 'menu-proses-inout', 'menu-request-b2b-b2c', 'menu-print-label'
             ].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.classList.add('hidden');
@@ -5794,7 +5816,9 @@
                     (pageName === 'Form Return Order' && el.textContent.trim() === 'Form Return Order') ||
                     (pageName === 'Dashboard' && el.textContent.trim() === 'Dashboard') ||
                     (pageName === 'Request B2B' && el.id === 'sub-request-b2b') ||
-                    (pageName === 'Request B2C' && el.id === 'sub-request-b2c')) {
+                    (pageName === 'Request B2C' && el.id === 'sub-request-b2c') ||
+                    (pageName === 'PIO PO Masuk' && el.id === 'sub-pio-po') ||
+                    (pageName === 'PIO Inbound' && el.id === 'sub-pio-inbound')) {
                     el.classList.add('bg-amber-500', 'text-white', 'font-bold');
                     el.classList.remove('text-gray-700', 'text-gray-500');
                 }
@@ -5879,6 +5903,11 @@
                 showAlert('error', 'Akses Ditolak', 'Menu "Jubelio" hanya dapat diakses oleh Admin dan Team Warehouse.');
                 return;
             }
+            // ── AKSES KONTROL: Proses In/Out hanya untuk ADMIN ──
+            if (pageName.startsWith('PIO ') && currentUserRole !== 'ADMIN') {
+                showAlert('error', 'Akses Ditolak', 'Menu "Proses In/Out" hanya dapat diakses oleh Admin.');
+                return;
+            }
             // ── AKSES KONTROL: Request B2B/B2C (B2B & B2C) hanya untuk ADMIN ──
             if ((pageName === 'Request B2B' || pageName === 'Request B2C') && currentUserRole !== 'ADMIN') {
                 showAlert('error', 'Akses Ditolak', 'Menu "Request B2B/B2C" hanya dapat diakses oleh Admin.');
@@ -5936,6 +5965,8 @@
                 'Form Service': 'Service Center - Form Service',
                 'List Paket': 'List Paket - Drop Off Mandiri',
                 'Jubelio': 'Jubelio',
+                'PIO PO Masuk': 'Proses In/Out - Proses PO Masuk',
+                'PIO Inbound': 'Proses In/Out - Proses Inbound',
                 'Request B2B': 'Request B2B/B2C - B2B',
                 'Request B2C': 'Request B2B/B2C - B2C',
                 'Label Produk': 'Print Label - Label Produk',
@@ -6016,6 +6047,8 @@
                 case 'Form Service': await showFormService(); break;
                 case 'List Paket': await showListPaket(); break;
                 case 'Jubelio': await showJubelio(); break;
+                case 'PIO PO Masuk': showPioPO(); break;
+                case 'PIO Inbound': await showPioInbound(); break;
                 case 'Request B2B': await showRequestB2BB2C('B2B'); break;
                 case 'Request B2C': await showRequestB2BB2C('B2C'); break;
                 case 'Label Produk': await showPrintLabel(); break;
@@ -7995,6 +8028,201 @@
 
             // Muat daftar No. Tiket bulan berjalan untuk dropdown "Revisi Form Service"
             _loadRevisiFormServiceDropdown();
+        }
+
+        // =========================================================================
+        // MENU: PROSES IN/OUT — PO Masuk & Inbound WH Klapa Nunggal (khusus ADMIN)
+        // =========================================================================
+        let _pio = { po: null, inb: null, master: {} };
+
+        async function _pioReadPdf(file) {
+            await _ensurePdfJs();
+            const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+            const pages = [];
+            for (let i = 1; i <= doc.numPages; i++) {
+                const c = await (await doc.getPage(i)).getTextContent();
+                pages.push(c.items.filter(t => t.str.trim()).map(t => ({ x: t.transform[4], y: t.transform[5], s: t.str.trim() })));
+            }
+            return pages;
+        }
+
+        function _pioTable(head, rows) {
+            return `<div class="overflow-x-auto bg-white rounded-xl border border-gray-200"><table class="w-full text-sm"><thead class="bg-amber-50"><tr>${head.map(h => `<th class="px-3 py-2 text-left whitespace-nowrap">${h}</th>`).join('')}</tr></thead>
+                <tbody>${rows.map(r => `<tr class="border-t border-gray-100">${r.map(v => `<td class="px-3 py-2">${escapeHtml(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+        }
+
+        const _PIO_INPUT = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white';
+        const _PIO_BTN = 'px-4 py-2 rounded-lg bg-amber-500 text-white font-semibold text-sm disabled:opacity-50';
+
+        function showPioPO() {
+            _pio.po = null;
+            document.getElementById('content-area').innerHTML = `
+                <h1 class="text-2xl font-semibold text-gray-700 mb-4">Proses PO Masuk</h1>
+                <div class="grid gap-3 md:grid-cols-2 mb-4">
+                    <label class="text-sm font-semibold text-gray-600">No. Tagihan<input id="pio-tagihan" type="text" maxlength="100" class="${_PIO_INPUT} mt-1"></label>
+                    <label class="text-sm font-semibold text-gray-600">Import PDF PO<input type="file" accept="application/pdf,.pdf" onchange="pioImport('po', this)" class="${_PIO_INPUT} mt-1"></label>
+                </div>
+                <div id="pio-result"></div>`;
+        }
+
+        async function showPioInbound() {
+            _pio.inb = null;
+            document.getElementById('content-area').innerHTML = `
+                <h1 class="text-2xl font-semibold text-gray-700 mb-4">Proses Inbound</h1>
+                <div class="grid gap-3 md:grid-cols-2 mb-4">
+                    <label class="text-sm font-semibold text-gray-600">No Pesanan Pembelian / No PO<select id="pio-po" class="${_PIO_INPUT} mt-1"><option value="">Memuat...</option></select></label>
+                    <label class="text-sm font-semibold text-gray-600">Import PDF Putaway<input type="file" accept="application/pdf,.pdf" onchange="pioImport('inb', this)" class="${_PIO_INPUT} mt-1"></label>
+                </div>
+                <div id="pio-result"></div>`;
+            const sel = document.getElementById('pio-po');
+            try {
+                const res = await fetchWithRetry(PO_GAS_URL + '?action=getPioOptions&t=' + Date.now(), {}, 30000);
+                const j = await res.json();
+                if (!j.success) throw new Error(j.message || j.error || 'Gagal memuat daftar PO.');
+                _pio.master = j.master || {};
+                if (!sel.isConnected) return;
+                sel.innerHTML = '<option value="">— Pilih No PO —</option>' + j.pos.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+                if (_pio.inb) _pioRenderInbound();
+            } catch (err) {
+                if (sel.isConnected) sel.innerHTML = '<option value="">Gagal memuat, buka ulang menu</option>';
+                showAlert('error', 'Gagal', err.message);
+            }
+        }
+
+        async function pioImport(type, input) {
+            const file = input.files && input.files[0];
+            const box = document.getElementById('pio-result');
+            if (!file) return;
+            _pio[type] = null;
+            box.innerHTML = '<p class="text-sm text-gray-500">Membaca PDF...</p>';
+            try {
+                const pages = await _pioReadPdf(file);
+                const data = type === 'po' ? _pioParsePO(pages) : _pioParsePutaway(pages);
+                if (!data.rows.length || data.rows.some(r => !r.qty) || !data.tanggal) throw new Error('Isi PDF tidak terbaca lengkap (tanggal / item / qty).');
+                if (!box.isConnected) return;
+                _pio[type] = data;
+                type === 'po' ? _pioRenderPO() : _pioRenderInbound();
+            } catch (err) {
+                box.innerHTML = '';
+                showAlert('error', 'Import Gagal', err.message);
+            } finally {
+                input.value = '';
+            }
+        }
+
+        function _pioSummary(d) {
+            return `<div class="flex flex-wrap items-center justify-between gap-2 mb-2"><p class="text-sm text-gray-600">${d.rows.length} baris · total qty ${d.rows.reduce((a, r) => a + r.qty, 0).toLocaleString('id-ID')}</p>
+                <button id="pio-save" class="${_PIO_BTN}" onclick="pioSave('${d.po ? 'po' : 'inb'}')">Simpan ke Spreadsheet</button></div>`;
+        }
+
+        function _pioRenderPO() {
+            const d = _pio.po;
+            document.getElementById('pio-result').innerHTML = _pioSummary(d) +
+                _pioTable(['No PO', 'SKU', 'NAMA BARANG', 'QTY PESAN'], d.rows.map(r => [d.po, r.sku, r.name, r.qty]));
+        }
+
+        function _pioRenderInbound() {
+            const d = _pio.inb;
+            document.getElementById('pio-result').innerHTML = _pioSummary(d) +
+                _pioTable(['No. Putaway', 'Tanggal', 'SKU', 'Deskripsi', 'Qty', 'Kode Rak', 'Sumber'],
+                    d.rows.map(r => [d.putaway, d.tanggal, r.sku, (_pio.master[r.sku.replace(/\D/g, '')] || {}).name || r.name, r.qty, r.rak, r.source]));
+        }
+
+        async function pioSave(type, force) {
+            const d = _pio[type];
+            const btn = document.getElementById('pio-save');
+            if (!d || !btn || (btn.disabled && !force)) return;
+            const payload = Object.assign({ action: type === 'po' ? 'simpanPioPO' : 'simpanPioInbound', token: sessionToken, force: !!force }, d);
+            if (type === 'po') payload.tagihan = document.getElementById('pio-tagihan').value.trim();
+            else {
+                payload.po = document.getElementById('pio-po').value;
+                if (!payload.po) return showAlert('error', 'Belum Lengkap', 'Pilih No PO dulu.');
+            }
+            btn.disabled = true;
+            btn.textContent = 'Menyimpan...';
+            let done = false;
+            try {
+                const res = await fetchWithTimeout(PO_GAS_URL, { method: 'POST', body: JSON.stringify(payload) }, 60000);
+                const j = await res.json();
+                if (j.needConfirm) {
+                    if (await showConfirm('Kemungkinan Data Dobel', j.message)) return await pioSave(type, true);
+                    return;
+                }
+                if (!j.success) throw new Error(j.message || j.error || 'Gagal menyimpan.');
+                done = true;
+                showAlert('success', 'Tersimpan', j.saved + ' baris masuk ke spreadsheet.');
+            } catch (err) {
+                showAlert('error', 'Gagal', err.message);
+            } finally {
+                btn.disabled = done;
+                btn.textContent = done ? 'Sudah tersimpan' : 'Simpan ke Spreadsheet';
+            }
+        }
+
+        /** Ubah teks tanggal PDF ("22 Dec 2026" / "22 Des 2026") jadi yyyy-MM-dd. */
+        function _pioDate(text) {
+            const m = String(text).match(/(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\s+(\d{4})/);
+            if (!m) return '';
+            const bln = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, mei: 5, jun: 6, jul: 7, aug: 8, agu: 8, sep: 9, oct: 10, okt: 10, nov: 11, dec: 12, des: 12 }[m[2].toLowerCase()];
+            return bln ? m[3] + '-' + String(bln).padStart(2, '0') + '-' + m[1].padStart(2, '0') : '';
+        }
+
+        /** Susun baris tabel dari posisi teks PDF. pages = [[{x, y, s}]] ; anchor = sel SKU tiap baris. */
+        function _pioRows(pages, skuX, maxDy, cols) {
+            const out = [];
+            pages.forEach(items => {
+                const anchors = items.filter(t => Math.abs(t.x - skuX) < 12 && /^P?\d{4,8}$/i.test(t.s))
+                    .sort((a, b) => b.y - a.y).map(a => ({ y: a.y, sku: a.s, cells: {} }));
+                items.slice().sort((a, b) => b.y - a.y || a.x - b.x).forEach(t => {
+                    const col = cols.find(c => t.x >= c.from && t.x < c.to);
+                    if (!col) return;
+                    let best = null;
+                    anchors.forEach(a => { if (Math.abs(a.y - t.y) <= maxDy && (!best || Math.abs(a.y - t.y) < Math.abs(best.y - t.y))) best = a; });
+                    if (best) (best.cells[col.key] = best.cells[col.key] || []).push(t.s);
+                });
+                anchors.forEach(a => {
+                    const r = { sku: a.sku };
+                    cols.forEach(c => r[c.key] = (a.cells[c.key] || []).join(' ').replace(/\s+/g, ' ').replace(/\s*-$/, '').trim());
+                    cols.forEach(c => r[c.key] = r[c.key].replace(/[\u0000-\u001f]/g, ''));
+                    out.push(r);
+                });
+            });
+            return out;
+        }
+
+        /** Posisi x judul kolom (halaman 1). */
+        function _pioX(items, label) {
+            // pdf.js bisa memecah judul per kata, jadi cocokkan kata pertamanya saja.
+            const first = v => v.trim().toUpperCase().split(/\s+/)[0];
+            const t = items.find(i => first(i.s) === first(label));
+            if (!t) throw new Error('Format PDF tidak dikenali (kolom "' + label + '" tidak ada). Pastikan file yang dipilih benar.');
+            return t.x;
+        }
+
+        function _pioParsePO(pages) {
+            const p1 = pages[0], all = p1.map(t => t.s).join(' ');
+            const po = (all.match(/PO-\d+/) || [])[0];
+            if (!po) throw new Error('No PO tidak ditemukan di PDF.');
+            const skuX = _pioX(p1, 'SKU'), nameX = _pioX(p1, 'NAMA BARANG'), qtyX = _pioX(p1, 'QTY PESAN');
+            const tgl = p1.find(t => t.s.trim() === 'Tanggal');
+            const tanggal = tgl ? _pioDate(p1.filter(t => Math.abs(t.y - tgl.y) < 3 && t.x > tgl.x).sort((a, b) => a.x - b.x).map(t => t.s).join(' ')) : '';
+            const rows = _pioRows(pages, skuX, 14, [{ key: 'name', from: nameX - 5, to: qtyX - 15 }, { key: 'qty', from: qtyX - 15, to: 9999 }])
+                .map(r => ({ sku: r.sku, name: r.name, qty: Number(r.qty.replace(/\./g, '')) || 0 }));
+            return { po, tanggal, rows };
+        }
+
+        function _pioParsePutaway(pages) {
+            const p1 = pages[0], all = p1.map(t => t.s).join(' ');
+            const putaway = (all.match(/PUT-\d+/) || [])[0];
+            if (!putaway) throw new Error('No. Putaway tidak ditemukan di PDF.');
+            const skuX = _pioX(p1, 'SKU'), descX = _pioX(p1, 'Deskripsi'), serialX = _pioX(p1, 'Serial'),
+                srcX = _pioX(p1, 'Sumber'), rakX = _pioX(p1, 'Kode'), qtyX = _pioX(p1, 'Qty');
+            const tgl = p1.find(t => t.s.trim() === 'Tanggal');
+            const tanggal = tgl ? _pioDate(p1.filter(t => Math.abs(t.y - tgl.y) < 3 && t.x > tgl.x).sort((a, b) => a.x - b.x).map(t => t.s).join(' ')) : '';
+            const rows = _pioRows(pages, skuX, 16, [{ key: 'name', from: descX - 5, to: serialX - 5 }, { key: 'source', from: srcX - 8, to: rakX - 5 },
+                { key: 'rak', from: rakX - 5, to: qtyX - 8 }, { key: 'qty', from: qtyX - 8, to: 9999 }])
+                .map(r => ({ sku: r.sku, name: r.name, source: r.source, rak: r.rak, qty: Number(r.qty.replace(/\./g, '')) || 0 }));
+            return { putaway, tanggal, rows };
         }
 
         // =========================================================================
