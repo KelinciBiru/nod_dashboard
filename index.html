@@ -8222,7 +8222,7 @@
                 if (!j.success) throw new Error(j.message || j.error || 'Gagal menyimpan.');
                 done = true;
                 showAlert(j.unknown && j.unknown.length ? 'warning' : 'success', 'Tersimpan', j.saved + ' baris masuk ke spreadsheet.' +
-                    (j.skipped ? ' ' + j.skipped + ' baris dilewati (No. Pesanan sudah ada).' : '') +
+                    (j.skipped ? ' ' + j.skipped + ' baris dilewati (' + (type === 'inb' ? 'No. Putaway + SKU + Qty' : 'No. Pesanan') + ' sudah ada).' : '') +
                     (j.unknown && j.unknown.length ? ' SKU tidak ada di sheet "Summary", stoknya belum terhitung: ' + j.unknown.join(', ') : ''));
             } catch (err) {
                 showAlert('error', 'Gagal', err.message);
