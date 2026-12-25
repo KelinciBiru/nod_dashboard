@@ -929,6 +929,9 @@
         .plo-pager button { width: 1.9rem; height: 1.9rem; border: 1px solid #e5e7eb; border-radius: .6rem; background: #fff; font-size: 1rem; line-height: 1; color: #374151; cursor: pointer; }
         .plo-pager button:disabled { opacity: .4; cursor: not-allowed; }
 
+        /* [LABEL PRODUK > JUBELIO] tanpa Kode Lokasi & Exp Date */
+        .pl-m-jb .pl-f-lok, .pl-m-jb .pl-f-exp, .pl-m-jb .pl-jb-hide { display: none; }
+
         /* data */
         .pl-tabs { display: flex; gap: .25rem; padding: .2rem; background: #f3f4f6; border-radius: .8rem; margin-bottom: .75rem; }
         .pl-tabs button { flex: 1 1 0; padding: .5rem .5rem; border: 0; border-radius: .62rem; background: transparent; font-size: .8125rem; font-weight: 700; color: #6b7280; cursor: pointer; }
@@ -29892,6 +29895,7 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
         const PL_USB_VENDORS = { 0x0A5F: { brand: 'Zebra', lang: 'zpl' }, 0x1203: { brand: 'TSC', lang: 'tspl' } };
 
         const PL_SAMPLE = { idProduk: 'PRD-0001', nama: 'CONTOH PRODUK 250G', lokasi: 'A-01-03', exp: '31 Des 2027', qty: '24 pcs' };
+        const PL_SAMPLE_JB = { idProduk: '40003', nama: 'NOD. Capsules - Coffee - Never Ordinary Blend', lokasi: '', exp: '', qty: '' };
         const PL_LANG_LABEL = { tspl: 'TSPL', zpl: 'ZPL', escpos: 'ESC/POS' };
 
         const PL_DEFAULTS = {
@@ -29935,14 +29939,32 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
             if (['portrait', 'landscape'].indexOf(d.orientation) < 0) d.orientation = 'landscape';
             if (['auto', 'tspl', 'zpl', 'escpos'].indexOf(d.lang) < 0) d.lang = 'auto';
             d.dpi = (Number(d.dpi) === 300) ? 300 : 203;
-            d.qty = Math.round(plClamp(d.qty, 1, 500));
+            d.qty = Math.round(plClamp(d.qty, 1, 500));   // Jubelio: diisi ulang saat produk dipilih
             d.cw = plClamp(d.cw, 10, 300); d.ch = plClamp(d.ch, 10, 400);
             d.margin = plClamp(d.margin, 0, 10); d.gap = plClamp(d.gap, 0, 10);
             d.rot180 = !!d.rot180; d.invert = !!d.invert; d.expPrefix = d.expPrefix !== false;
-            d.mode = d.mode === 'opsional' ? 'opsional' : 'qr'; d.showQty = d.showQty !== false; d.showQr = d.showQr !== false;
+            d.mode = ['opsional', 'jubelio'].indexOf(d.mode) >= 0 ? d.mode : 'qr'; d.showQty = d.showQty !== false; d.showQr = d.showQr !== false;
             _plS = d;
         }
-        function plSaveSettings() { try { localStorage.setItem(PL_STORAGE_KEY, JSON.stringify(_plS)); } catch (_) { } }
+        function plSaveSettings() {
+            // Qty Jubelio (dari PDF) tidak boleh menimpa qty tersimpan milik tab lain.
+            const out = _plStoreKey === 'jb' ? Object.assign({}, _plS, { qty: (_plStore.std && _plStore.std.qty) || 1 }) : _plS;
+            try { localStorage.setItem(PL_STORAGE_KEY, JSON.stringify(out)); } catch (_) { }
+        }
+        /* [JUBELIO] data, pilihan & qty tab Jubelio dipisah dari tab Standar/Opsional. */
+        let _plStoreKey = 'std';
+        let _plStore = { std: null, jb: null };
+        function plNewRows() { return { sheet: null, import: [] }; }
+        function plSyncStore() {
+            const key = _plS.mode === 'jubelio' ? 'jb' : 'std';
+            if (key === _plStoreKey) return;
+            _plStore[_plStoreKey] = { rows: _plRows, sel: _plSelId, item: _plItem, tab: _plTab, qty: _plS.qty };
+            const n = _plStore[key] || { rows: plNewRows(), sel: null, item: null, tab: 'sheet', qty: key === 'jb' ? 1 : _plS.qty };
+            _plStoreKey = key;
+            _plRows = n.rows; _plSelId = n.sel; _plItem = n.item; _plTab = n.tab; _plS.qty = n.qty;
+            _plSearch = ''; _plLimit = PL_PAGE; _plLoadSeq++;
+        }
+        function plMaxQty() { return _plS.mode === 'jubelio' ? 9999 : 500; }
 
         function plPrinter() { return plFindPrinter(_plS.printerId) || plFindPrinter(PL_DEFAULTS.printerId); }
         function plLang() { return _plS.lang === 'auto' ? plPrinter().lang : _plS.lang; }
@@ -30148,6 +30170,7 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
 
         /** Pilih renderer sesuai mode halaman: 'qr' = label standar (QR), 'opsional' = Nama Produk · QTY · Exp Date. */
         function plRenderCurrent(item, o) {
+            if (_plS && _plS.mode === 'jubelio') return plRenderLabelJubelio(item, o);
             return (_plS && _plS.mode === 'opsional') ? plRenderLabelOpsional(item, o) : plRenderLabel(item, o);
         }
 
@@ -30298,6 +30321,109 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
                 ctx.fillText('Pilih data untuk pratinjau', W / 2, canvas.height / 2);
             }
             return { canvas: canvas, W: canvas.width, H: canvas.height, info: { modules: n, modDots: mod, warnings: warnings } };
+        }
+
+        /** [JUBELIO] SKU (tegak, kiri) · QR berisi SKU (tengah) · Nama Barang (tegak, kanan). */
+        function plRenderLabelJubelio(item, o) {
+            const mm = o.dpi / 25.4, RATIO = 1.87;
+            const W = Math.max(16, Math.round(o.lw * mm));
+            const margin = Math.max(0, Math.round(o.margin * mm));
+            const H = o.lh > 0 ? Math.max(16, Math.round(o.lh * mm)) : Math.round((W - 2 * margin) / RATIO) + 2 * margin;
+            const bw = Math.max(8, Math.min(W - 2 * margin, (H - 2 * margin) * RATIO)), bh = bw / RATIO;
+            const x0 = (W - bw) / 2, y0 = (H - bh) / 2;
+            const sku = String(item && item.idProduk || '').trim();
+            const nama = String(item && item.nama || '').trim();
+            const warnings = [];
+            const canvas = document.createElement('canvas');
+            canvas.width = W; canvas.height = H;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+            ctx.fillStyle = '#000000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            const fontOf = function (px) { return 'bold ' + Math.max(6, Math.round(px)) + 'px "Arial", "Helvetica Neue", Helvetica, sans-serif'; };
+            const vertical = function (lines, cx, px) {   // teks dibaca dari bawah ke atas
+                ctx.save(); ctx.translate(cx, H / 2); ctx.rotate(-Math.PI / 2);
+                ctx.font = fontOf(px);
+                const lh = px * 1.18;
+                lines.forEach(function (t, i) { ctx.fillText(t, 0, (i - (lines.length - 1) / 2) * lh); });
+                ctx.restore();
+            };
+            let n = 0, mod = 0;
+            if (sku) {
+                const qr = plMakeQR(sku);
+                n = qr.getModuleCount();
+                mod = Math.max(1, Math.floor(bh * 0.69 / n));
+                const side = mod * n;
+                const qx = Math.round(x0 + bw * 0.415 - side / 2), qy = Math.round((H - side) / 2);
+                for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) ctx.fillRect(qx + c * mod, qy + r * mod, mod, mod);
+                if (mod < 3) warnings.push('Modul QR hanya ' + mod + ' dot — bisa sulit dipindai. Pilih kertas lebih besar.');
+                let px = bh * 0.11;
+                ctx.font = fontOf(px);
+                const w = ctx.measureText(sku).width;
+                if (w > bh * 0.97) px *= bh * 0.97 / w;
+                vertical([sku], x0 + bw * 0.104, px);
+            } else if (nama) warnings.push('SKU kosong — QR Code tidak dibuat.');
+            if (nama) {
+                let px = bh * 0.11, lines;
+                for (;;) {
+                    ctx.font = fontOf(px);
+                    lines = plWrapText(ctx, nama, bh * 0.97);
+                    if (lines.length * px * 1.18 <= bw * 0.29 || px <= 6) break;
+                    px -= 1;
+                }
+                vertical(lines, x0 + bw * 0.79, px);
+            }
+            if (o.binarize !== false) plBinarize(canvas, 170);
+            if (!nama && !sku && o.placeholder) {
+                ctx.fillStyle = '#9ca3af'; ctx.font = fontOf(Math.max(10, Math.min(W, H) * 0.07));
+                ctx.fillText('Pilih data untuk pratinjau', W / 2, H / 2);
+            }
+            return { canvas: canvas, W: W, H: H, info: { modules: n, modDots: mod, warnings: warnings } };
+        }
+
+        /* [JUBELIO] baca PDF "Barang Masuk Pembelian": kolom SKU, NAMA BARANG, QTY PESAN. */
+        async function plParsePoPdf(file) {
+            await _ensurePdfJs();
+            const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+            const pages = [];
+            for (let p = 1; p <= pdf.numPages; p++) {
+                const tc = await (await pdf.getPage(p)).getTextContent();
+                pages.push(tc.items.map(function (it) {
+                    return { x: it.transform[4], y: it.transform[5], s: String(it.str).replace(/[\u0000-\u001f\ufffd]/g, '').trim() };
+                }).filter(function (it) { return it.s; }));
+            }
+            return plPoRowsFromPages(pages);
+        }
+        /** y PDF: makin besar = makin atas. Teks dipasangkan ke baris SKU yang paling dekat secara vertikal. */
+        function plPoRowsFromPages(pages) {
+            let col = null;
+            const out = [];
+            pages.forEach(function (items) {
+                const hs = items.find(function (i) { return /^SKU$/i.test(i.s); });
+                const hn = items.find(function (i) { return /^NAMA(\s*BARANG)?$/i.test(i.s); });
+                const hq = items.find(function (i) { return /^QTY/i.test(i.s); });
+                let top = Infinity;
+                if (hs && hn && hq) { col = { sku: hs.x, nama: hn.x, qty: hq.x }; top = hs.y - 3; }
+                if (!col) return;
+                let bottom = -Infinity;
+                items.forEach(function (i) { if (/^(Catatan|Dicetak)/i.test(i.s) && i.y < top) bottom = Math.max(bottom, i.y + 3); });
+                const body = items.filter(function (i) { return i.y < top && i.y > bottom; });
+                const rows = body.filter(function (i) { return Math.abs(i.x - col.sku) < 12 && /^[A-Z0-9][A-Z0-9._\/-]*$/i.test(i.s); })
+                    .map(function (i) { return { y: i.y, sku: i.s, nama: [], qty: '' }; });
+                if (!rows.length) return;
+                body.forEach(function (i) {
+                    if (i.x < col.nama - 6) return;
+                    let best = rows[0];
+                    rows.forEach(function (r) { if (Math.abs(r.y - i.y) < Math.abs(best.y - i.y)) best = r; });
+                    if (i.x >= col.qty - 5) { if (/^[\d.,]+$/.test(i.s)) best.qty = i.s.replace(/[.,]/g, ''); }
+                    else best.nama.push(i);
+                });
+                rows.forEach(function (r) {
+                    const nama = r.nama.sort(function (a, b) { return Math.abs(a.y - b.y) > 2 ? b.y - a.y : a.x - b.x; })
+                        .map(function (i) { return i.s; }).join(' ').replace(/\s+/g, ' ').replace(/[\s\-–]+$/, '');
+                    out.push({ sku: r.sku, nama: nama, qty: r.qty });
+                });
+            });
+            return out;
         }
 
         function plRotate(canvas, deg) {
@@ -30630,12 +30756,12 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
 
         async function plPrint(isTest) {
             if (_plBusy) return;
-            const item = isTest ? PL_SAMPLE : _plItem;
+            const item = isTest ? (_plS.mode === 'jubelio' ? PL_SAMPLE_JB : PL_SAMPLE) : _plItem;
             if (!item || !String(item.nama || '').trim()) {
                 showAlert('warning', 'Belum ada data', 'Pilih data dari daftar (atau Import file) dulu. Kotak Nama Produk wajib terisi.');
                 return;
             }
-            const qty = isTest ? 1 : Math.round(plClamp(_plS.qty, 1, 500));
+            const qty = isTest ? 1 : Math.round(plClamp(_plS.qty, 1, plMaxQty()));
             const btn = document.getElementById('pl-print-btn');
             const setBtn = function (t) { if (btn) btn.textContent = t; };
             const oldText = btn ? btn.textContent : '';
@@ -30664,7 +30790,7 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
                     await plSendBytes(bytes, function (p) { setBtn('Mengirim… ' + Math.round(p * 100) + '%'); });
                     showToastAlert('success', isTest ? 'Cetak tes terkirim' : 'Label terkirim ke printer', escapeHtml(item.nama) + (isTest ? '' : ' × ' + qty));
                 }
-                if (!isTest && typeof trackActivity === 'function') trackActivity('Cetak label produk' + (_plS.mode === 'opsional' ? ' (Opsional)' : '') + ': ' + item.nama + ' ×' + qty);
+                if (!isTest && typeof trackActivity === 'function') trackActivity('Cetak label produk' + (_plS.mode === 'opsional' ? ' (Opsional)' : _plS.mode === 'jubelio' ? ' (Jubelio)' : '') + ': ' + item.nama + ' ×' + qty);
             } catch (e) {
                 showAlert('error', 'Gagal mencetak', plErrMsg(e));
             } finally {
@@ -30686,16 +30812,17 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
 
         async function plLoadSheet() {
             const mySeq = ++_plLoadSeq;
+            const store = _plRows, jb = _plS.mode === 'jubelio';
             const btn = document.getElementById('pl-refresh');
             if (btn) { btn.disabled = true; btn.classList.add('is-loading'); btn.innerHTML = PL_IC.refresh + 'Memuat…'; }
             const list = document.getElementById('pl-list');
-            if (list && _plTab === 'sheet' && !_plRows.sheet) list.innerHTML = '<div class="pl-empty"><span class="pl-spin"></span>Memuat data dari sheet QRlabel…</div>';
+            if (list && _plTab === 'sheet' && !_plRows.sheet) list.innerHTML = '<div class="pl-empty"><span class="pl-spin"></span>Memuat data dari ' + (jb ? 'sheet Summary…' : 'sheet QRlabel…') + '</div>';
             try {
-                const res = await fetchWithRetry(PO_GAS_URL + '?action=getQRLabelData', {}, 25000);
+                const res = await fetchWithRetry(PO_GAS_URL + '?action=' + (jb ? 'getJubelioLabelData' : 'getQRLabelData'), {}, 25000);
                 const result = await res.json();
-                if (result.error || result.success === false) throw new Error(result.error || result.message || 'Gagal mengambil data QRlabel.');
+                if (result.error || result.success === false) throw new Error(result.error || result.message || 'Gagal mengambil data spreadsheet.');
                 const rows = (Array.isArray(result.rows) ? result.rows : []).map(function (r) { return plMakeRow('s' + r._row, r.namaProduk, r.kodeLokasi, r.expDate, r.idProduk, (r.qty != null ? r.qty : r.jumlah)); });
-                _plRows.sheet = { rows: rows, loadedAt: Date.now(), meta: result.meta || {} };
+                store.sheet = { rows: rows, loadedAt: Date.now(), meta: result.meta || {} };
                 if (mySeq !== _plLoadSeq) return;
                 if (_plTab === 'sheet') { _plLimit = PL_PAGE; plRenderList(); }
             } catch (err) {
@@ -30767,6 +30894,20 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
             const drop = document.getElementById('pl-drop-t');
             if (drop) drop.textContent = 'Membaca ' + file.name + '…';
             try {
+                if (_plS.mode === 'jubelio') {
+                    if (!/\.pdf$/i.test(file.name)) throw new Error('Tab Jubelio hanya menerima file .pdf.');
+                    const store = _plRows;
+                    const list = (await plParsePoPdf(file)).map(function (r, i) { return plMakeRow('p' + i, r.nama, '', '', r.sku, r.qty); });
+                    if (!list.length) throw new Error('Tabel SKU / NAMA BARANG / QTY PESAN tidak ditemukan di PDF ini.');
+                    store.import = list;
+                    if (store !== _plRows) return;
+                    _plTab = 'import'; _plLimit = PL_PAGE; _plSearch = '';
+                    showToastAlert('success', 'Import berhasil', list.length + ' produk dari ' + escapeHtml(file.name));
+                    plRenderDataCard();
+                    const first = list[0];
+                    plSelect(first.id, document.querySelector('#pl-list .pl-item'), true);
+                    return;
+                }
                 const ext = (file.name.split('.').pop() || '').toLowerCase();
                 let matrix;
                 if (ext === 'xlsx' || ext === 'xls') {
@@ -30827,6 +30968,7 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
             }
             plLoadSettings();
             if (typeof ploLoadSettings === 'function') ploLoadSettings();   // [OPSIONAL] pengaturan printer umum
+            plSyncStore();
             _plTab = _plRows.import.length && !_plRows.sheet ? 'import' : 'sheet';
             _plLimit = PL_PAGE; _plSearch = '';
 
@@ -30850,6 +30992,7 @@ window.NodQRGen=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o
                         <p class="pl-sub" id="pl-sub">Atur printer thermal, pilih produk, cek pratinjau, lalu cetak label QR Code.</p>
                         <div class="pl-mode" id="pl-mode" role="tablist" aria-label="Jenis label">
                             <button type="button" role="tab" data-m="qr" onclick="plSetMode('qr')">Standar (QR)</button>
+                            <button type="button" role="tab" data-m="jubelio" onclick="plSetMode('jubelio')">Jubelio</button>
                             <button type="button" role="tab" data-m="opsional" onclick="plSetMode('opsional')">Opsional</button>
                         </div>
                     </div>
@@ -30913,7 +31056,7 @@ ${typeof ploPrinterCardHtml === 'function' ? ploPrinterCardHtml() : ''}
                                         <input id="pl-gap" type="number" min="0" max="10" step="0.5" class="pl-input" oninput="plOnAdv()"></div>
                                 </div>
                                 <div class="pl-note">Gap: jarak antar stiker (TSPL). Isi 0 untuk kertas kontinu.</div>
-                                <label class="pl-chk"><input id="pl-expprefix" type="checkbox" onchange="plOnAdv()"><span>Tambahkan awalan “EXP:” pada tanggal kedaluwarsa</span></label>
+                                <label class="pl-chk pl-jb-hide"><input id="pl-expprefix" type="checkbox" onchange="plOnAdv()"><span>Tambahkan awalan “EXP:” pada tanggal kedaluwarsa</span></label>
                                 <label class="pl-chk"><input id="pl-rot180" type="checkbox" onchange="plOnAdv()"><span>Putar hasil cetak 180°<small>Jika label keluar terbalik (kertas terpasang berlawanan arah).</small></span></label>
                                 <label class="pl-chk"><input id="pl-invert" type="checkbox" onchange="plOnAdv()"><span>Balik polaritas bitmap<small>Aktifkan jika hasil cetak negatif (latar hitam) atau kosong.</small></span></label>
                             </details>
@@ -30943,8 +31086,8 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
                             <label class="pl-chk pl-opt-only"><input id="pl-showqty" type="checkbox" onchange="plOnShowQty()"><span>Tampilkan QTY di label<small>Matikan kalau label hanya perlu Nama Produk dan Exp Date.</small></span></label>
                             <label class="pl-chk pl-opt-only"><input id="pl-showqr" type="checkbox" onchange="plOnShowQr()"><span>Tampilkan QR Code di label<small>QR berisi Kode Lokasi. Matikan untuk label teks saja (Nama Produk + Kode Lokasi).</small></span></label>
                             <div class="pl-fields">
-                                <div class="pl-f-id"><label class="pl-lbl" for="pl-f-id">ID Produk</label><input id="pl-f-id" class="pl-input" type="text" autocomplete="off" oninput="plOnField()"></div>
-                                <div class="pl-f-nama"><label class="pl-lbl" for="pl-f-nama">Nama Produk</label><input id="pl-f-nama" class="pl-input" type="text" autocomplete="off" oninput="plOnField()"></div>
+                                <div class="pl-f-id"><label class="pl-lbl" for="pl-f-id" id="pl-l-id">ID Produk</label><input id="pl-f-id" class="pl-input" type="text" autocomplete="off" oninput="plOnField()"></div>
+                                <div class="pl-f-nama"><label class="pl-lbl" for="pl-f-nama" id="pl-l-nama">Nama Produk</label><input id="pl-f-nama" class="pl-input" type="text" autocomplete="off" oninput="plOnField()"></div>
                                 <div class="pl-f-lok"><label class="pl-lbl" for="pl-f-lokasi">Kode Lokasi</label><input id="pl-f-lokasi" class="pl-input" type="text" autocomplete="off" oninput="plOnField()"></div>
                                 <div class="pl-f-qty"><label class="pl-lbl" for="pl-f-qty">QTY di label</label><input id="pl-f-qty" class="pl-input" type="text" autocomplete="off" placeholder="mis. 24 pcs" oninput="plOnField()"></div>
                                 <div class="pl-f-exp"><label class="pl-lbl" for="pl-f-exp">Exp Date</label><input id="pl-f-exp" class="pl-input" type="text" autocomplete="off" oninput="plOnField()"></div>
@@ -31074,13 +31217,13 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
             }
             // saran otomatis
             let tips = lay.info.warnings.slice();
-            const idNotDetected = _plS.mode !== 'opsional' && _plTab === 'sheet' && _plRows.sheet && _plRows.sheet.meta && _plRows.sheet.rows.length && !_plRows.sheet.meta.idColumn;
+            const idNotDetected = _plS.mode === 'qr' && _plTab === 'sheet' && _plRows.sheet && _plRows.sheet.meta && _plRows.sheet.rows.length && !_plRows.sheet.meta.idColumn;
             if (idNotDetected) tips = tips.filter(function (w) { return w.indexOf('ID Produk kosong') !== 0; });   // sudah dicakup saran kolom ID di bawah
             const pr = plPrinter();
             const physW = dims.physW;
             if (plLang() === 'escpos' && pr.maxDots && Math.round(physW * mmPx) > pr.maxDots) tips.push('Lebar kertas (' + Math.round(physW * mmPx) + ' dot) melebihi lebar cetak printer (' + pr.maxDots + ' dot) — sisi kanan bisa terpotong.');
             if (idNotDetected) tips.push('Kolom ID Produk belum terdeteksi di sheet QRlabel — QR hanya berisi Nama Produk. Isi lewat kotak ID Produk, atau kunci kolomnya di GAS (QRLABEL_COL_ID_OVERRIDE).');
-            if (_plTab === 'sheet' && _plRows.sheet && _plRows.sheet.meta && _plRows.sheet.rows.length && !_plRows.sheet.meta.expColumn) tips.push('Kolom Exp Date belum terdeteksi di sheet QRlabel — isi manual lewat kotak Exp Date, atau kunci kolomnya di GAS (QRLABEL_COL_EXP_OVERRIDE).');
+            if (_plS.mode !== 'jubelio' && _plTab === 'sheet' && _plRows.sheet && _plRows.sheet.meta && _plRows.sheet.rows.length && !_plRows.sheet.meta.expColumn) tips.push('Kolom Exp Date belum terdeteksi di sheet QRlabel — isi manual lewat kotak Exp Date, atau kunci kolomnya di GAS (QRLABEL_COL_EXP_OVERRIDE).');
             if (paper.id !== 'custom' && !paper.auto && plLang() === 'escpos' && paper.h > 0) tips.push('Printer struk (ESC/POS) tidak membaca gap stiker — pastikan kertas pas, atau pakai kertas kontinu.');
             const tb = document.getElementById('pl-tips');
             if (tb) {
@@ -31111,10 +31254,10 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
                 ${isSheet ? '' : `
                 <label class="pl-drop" id="pl-drop" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="event.preventDefault();this.classList.remove('over');plHandleImportFile(event.dataTransfer.files[0])">
                     <b id="pl-drop-t">Klik untuk memilih file, atau tarik file ke sini</b>
-                    <small>CSV / Excel (.xlsx, .xls) dengan kolom: ID Produk · Nama Produk · Kode Lokasi · Exp Date · QTY (opsional)</small>
-                    <input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" class="pl-hide" onchange="plOnImportInput(this)">
+                    <small>${_plS.mode === 'jubelio' ? 'PDF “Barang Masuk Pembelian” (SKU · NAMA BARANG · QTY PESAN)' : 'CSV / Excel (.xlsx, .xls) dengan kolom: ID Produk · Nama Produk · Kode Lokasi · Exp Date · QTY (opsional)'}</small>
+                    <input type="file" accept="${_plS.mode === 'jubelio' ? '.pdf' : '.csv,.tsv,.txt,.xlsx,.xls'}" class="pl-hide" onchange="plOnImportInput(this)">
                 </label>
-                <div class="pl-note" style="margin:-.25rem 0 .75rem">Belum punya format? <button type="button" class="pl-link" onclick="plDownloadTemplate()">Unduh template CSV</button></div>`}
+                <div class="pl-note pl-jb-hide" style="margin:-.25rem 0 .75rem">Belum punya format? <button type="button" class="pl-link" onclick="plDownloadTemplate()">Unduh template CSV</button></div>`}
                 <div class="pl-toolbar">
                     <div class="pl-search">
                         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m1.35-5.65a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
@@ -31136,12 +31279,12 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
             if (cnt) cnt.textContent = (q && filtered.length !== rows.length) ? (filtered.length + ' dari ' + rows.length + ' data') : (rows.length + ' data');
             if (_plTab === 'sheet' && !_plRows.sheet) return;   // masih memuat — pesan loading sudah ditampilkan
             if (!filtered.length) {
-                list.innerHTML = '<div class="pl-empty">' + (rows.length ? 'Tidak ada data yang cocok dengan pencarian.' : (_plTab === 'sheet' ? 'Belum ada data di sheet QRlabel.' : 'Belum ada data. Pilih file untuk di-import.')) + '</div>';
+                list.innerHTML = '<div class="pl-empty">' + (rows.length ? 'Tidak ada data yang cocok dengan pencarian.' : (_plTab === 'sheet' ? (_plS.mode === 'jubelio' ? 'Belum ada SKU di sheet Summary.' : 'Belum ada data di sheet QRlabel.') : 'Belum ada data. Pilih file untuk di-import.')) + '</div>';
                 return;
             }
             const vis = filtered.slice(0, _plLimit);
             list.innerHTML = vis.map(function (r) {
-                const meta = [r.idProduk ? '<span class="pl-mp">ID ' + escapeHtml(r.idProduk) + '</span>' : '', r.lokasi ? '<span class="pl-mp">' + PL_IC.pin + escapeHtml(r.lokasi) + '</span>' : '', r.exp ? '<span class="pl-mp">Exp ' + escapeHtml(r.exp) + '</span>' : ''].filter(Boolean).join('');
+                const meta = [r.idProduk ? '<span class="pl-mp">' + (_plS.mode === 'jubelio' ? 'SKU ' : 'ID ') + escapeHtml(r.idProduk) + '</span>' : '', _plS.mode === 'jubelio' && r.qty ? '<span class="pl-mp">Qty ' + escapeHtml(r.qty) + '</span>' : '', r.lokasi ? '<span class="pl-mp">' + PL_IC.pin + escapeHtml(r.lokasi) + '</span>' : '', r.exp ? '<span class="pl-mp">Exp ' + escapeHtml(r.exp) + '</span>' : ''].filter(Boolean).join('');
                 return '<button type="button" class="pl-item' + (r.id === _plSelId ? ' sel' : '') + '" data-id="' + escapeHtml(r.id) + '"><span class="pl-item-name">' + escapeHtml(r.nama) + '</span>' +
                     (meta ? '<span class="pl-item-meta">' + meta + '</span>' : '') + '</button>';
             }).join('') + (filtered.length > vis.length ? '<button type="button" class="pl-more" data-more="1">Tampilkan lebih banyak (' + (filtered.length - vis.length) + ' lagi)</button>' : '');
@@ -31153,16 +31296,20 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
             if (t.getAttribute('data-more')) { _plLimit += PL_PAGE; plRenderList(); return; }
             plSelect(t.getAttribute('data-id'), t);
         }
-        function plSelect(id, el) {
+        function plSelect(id, el, noScroll) {
             const row = plCurrentRows().find(function (r) { return r.id === id; });
             if (!row) return;
             _plSelId = id;
             _plItem = { idProduk: row.idProduk || '', nama: row.nama, lokasi: row.lokasi, exp: row.exp, qty: row.qty || '' };
             document.querySelectorAll('#pl-list .pl-item.sel').forEach(function (n) { n.classList.remove('sel'); });
             if (el) el.classList.add('sel');
+            if (_plS.mode === 'jubelio') {   // Qty cetak mengikuti QTY PESAN di PDF (dari spreadsheet = 1)
+                _plS.qty = Math.round(plClamp(parseInt(row.qty, 10) || 1, 1, plMaxQty()));
+                const q = document.getElementById('pl-qty'); if (q) q.value = _plS.qty;
+            }
             plFillFields();
             plRenderPreview();
-            if (window.innerWidth < 1024) { const pc = document.querySelector('.pl-c-preview'); if (pc && pc.scrollIntoView) pc.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+            if (!noScroll && window.innerWidth < 1024) { const pc = document.querySelector('.pl-c-preview'); if (pc && pc.scrollIntoView) pc.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
         }
         function plOnSearch(v) {
             _plSearch = v || ''; _plLimit = PL_PAGE;
@@ -31198,16 +31345,23 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
             const opt = _plS.mode === 'opsional';
             const pg = document.getElementById('pl-page'); if (pg) pg.classList.toggle('pl-m-opt', opt);
             document.querySelectorAll('#pl-mode button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-m') === _plS.mode); });
+            const jb = _plS.mode === 'jubelio';
+            if (pg) pg.classList.toggle('pl-m-jb', jb);
             const sub = document.getElementById('pl-sub'); if (sub) sub.textContent = opt ? PL_SUB_OPT : PL_SUB_QR;
-            const fn = document.getElementById('pl-field-note'); if (fn) fn.textContent = opt ? PL_NOTE_OPT : PL_NOTE_QR;
+            const fn = document.getElementById('pl-field-note'); if (fn) fn.textContent = jb ? 'Kotak di atas otomatis terisi saat produk diklik. SKU menjadi isi QR Code. Jumlah cetak mengikuti QTY di PDF.' : opt ? PL_NOTE_OPT : PL_NOTE_QR;
+            const li = document.getElementById('pl-l-id'); if (li) li.textContent = jb ? 'SKU' : 'ID Produk';
+            const ln = document.getElementById('pl-l-nama'); if (ln) ln.textContent = jb ? 'Nama Barang' : 'Nama Produk';
             const sq = document.getElementById('pl-showqty'); if (sq) sq.checked = !!_plS.showQty;
             const sr = document.getElementById('pl-showqr'); if (sr) sr.checked = _plS.showQr !== false;
             const qi = document.getElementById('pl-f-qty'); if (qi) qi.disabled = !_plS.showQty;
         }
         function plSetMode(m) {
-            m = m === 'opsional' ? 'opsional' : 'qr';
+            m = ['opsional', 'jubelio'].indexOf(m) >= 0 ? m : 'qr';
             if (_plS.mode === m) return;
-            _plS.mode = m; plSaveSettings(); plApplyMode();
+            _plS.mode = m; plSyncStore(); plSaveSettings(); plApplyMode();
+            const q = document.getElementById('pl-qty'); if (q) q.value = _plS.qty;
+            plFillFields(); plRenderDataCard();
+            if (_plTab === 'sheet' && !_plRows.sheet) plLoadSheet();
             if (m === 'opsional' && typeof ploRefreshAll === 'function') { _ploPage = 0; ploRefreshAll(); if (typeof ploAutoDetect === 'function') ploAutoDetect(); } else plRenderPreview();
         }
         function plOnShowQr() {
@@ -31245,9 +31399,9 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
             plSaveSettings(); plRefreshAll();
         }
         function plSetOrient(v) { _plS.orientation = v; plSaveSettings(); plRefreshAll(); }
-        function plQtyStep(d) { _plS.qty = Math.round(plClamp((parseInt(document.getElementById('pl-qty').value, 10) || 1) + d, 1, 500)); document.getElementById('pl-qty').value = _plS.qty; plSaveSettings(); }
-        function plOnQtyInput() { const v = parseInt(document.getElementById('pl-qty').value, 10); if (v >= 1) { _plS.qty = Math.min(500, v); plSaveSettings(); } }
-        function plOnQtyBlur() { const i = document.getElementById('pl-qty'); _plS.qty = Math.round(plClamp(parseInt(i.value, 10) || 1, 1, 500)); i.value = _plS.qty; plSaveSettings(); }
+        function plQtyStep(d) { _plS.qty = Math.round(plClamp((parseInt(document.getElementById('pl-qty').value, 10) || 1) + d, 1, plMaxQty())); document.getElementById('pl-qty').value = _plS.qty; plSaveSettings(); }
+        function plOnQtyInput() { const v = parseInt(document.getElementById('pl-qty').value, 10); if (v >= 1) { _plS.qty = Math.min(plMaxQty(), v); plSaveSettings(); } }
+        function plOnQtyBlur() { const i = document.getElementById('pl-qty'); _plS.qty = Math.round(plClamp(parseInt(i.value, 10) || 1, 1, plMaxQty())); i.value = _plS.qty; plSaveSettings(); }
         function plOnAdv() {
             _plS.lang = document.getElementById('pl-lang').value;
             _plS.dpi = Number(document.getElementById('pl-dpi').value) === 300 ? 300 : 203;
@@ -31272,6 +31426,7 @@ ${typeof ploActionsCardHtml === 'function' ? ploActionsCardHtml() : ''}
         /** Dipanggil saat logout: buang data yang sudah dimuat (koneksi printer fisik dibiarkan). */
         function plResetOnLogout() {
             _plRows = { sheet: null, import: [] }; _plSelId = null; _plItem = null; _plSearch = ''; _plTab = 'sheet';
+            _plStore = { std: null, jb: null }; _plStoreKey = 'std'; _plLoadSeq++;
         }
     </script>
 
