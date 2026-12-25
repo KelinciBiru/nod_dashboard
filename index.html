@@ -8066,10 +8066,11 @@
             _lap.po = _lap.stock = null;
             document.getElementById('content-area').innerHTML = `
                 <h1 class="text-2xl font-semibold text-gray-700 mb-4">Laporan</h1>
-                <div class="flex gap-2 mb-4">${btn('po', 'Laporan PO Masuk')}${btn('stock', 'Laporan Stock')}</div>
+                <div class="flex gap-2 mb-4">${btn('po', 'Laporan PO Masuk')}${btn('stock', 'Laporan Stock')}${btn('mon', 'Monitoring SKU & RAK')}</div>
                 ${tab === 'po' ? `<label class="block md:w-1/2 text-sm font-semibold text-gray-600 mb-3">No Pesanan Pembelian<select id="lap-po" onchange="lapLoad('po', this.value)" class="${_PIO_INPUT} mt-1"><option value="">Memuat...</option></select></label>` : ''}
-                <button id="lap-pdf" onclick="lapPdf('${tab}')" disabled class="px-4 py-2 mb-3 rounded-lg bg-amber-500 text-white text-sm font-semibold disabled:opacity-40">Download PDF</button>
+                <button id="lap-pdf" onclick="lapPdf('${tab}')" disabled ${tab === 'mon' ? 'style="display:none"' : ''} class="px-4 py-2 mb-3 rounded-lg bg-amber-500 text-white text-sm font-semibold disabled:opacity-40">Download PDF</button>
                 <div id="lap-result" class="overflow-x-auto bg-white rounded-xl"></div>`;
+            if (tab === 'mon') return lapMonLoad();
             if (tab === 'stock') return lapLoad('stock');
             const sel = document.getElementById('lap-po');
             _lapGet('action=getPioOptions').then(j => {
@@ -8091,6 +8092,93 @@
                     `<tr class="bg-amber-50 font-bold"><td class="p-2" colspan="6">${escapeHtml(kat)}</td></tr>` + rows.map(r => `<tr class="border-b">${C.keys.map(k => `<td class="p-2 ${k === 'match' && /kurang|lebih/i.test(r[k]) ? 'text-red-600 font-semibold' : ''}">${escapeHtml(String(r[k]))}</td>`).join('')}</tr>`).join('')).join('')}</tbody></table>`;
             } catch (err) { if (box.isConnected) box.innerHTML = ''; showAlert('error', 'Gagal', err.message); }
         }
+        // ── LAPORAN > MONITORING SKU & RAK ──
+        let _mon = { rows: [], f: 'all', q: '', empty: false };
+        const _MON = [['exp','Expired','#dc2626',[254,226,226]],['near','Mendekati Expired','#ea580c',[255,237,213]],['order','Need Order','#d97706',[254,243,199]],['safe','Aman','#16a34a',[220,252,231]],['none','Tanpa Expired Date','#6b7280',[243,244,246]]];
+        const _monExp = r => /mendekati|hampir|near/i.test(r.expStat) ? 'near' : /expired|kadaluarsa/i.test(r.expStat) ? 'exp' : /aman/i.test(r.expStat) ? 'safe' : 'none';
+        const _monOrder = r => /need\s*order/i.test(r.rec);
+        const _monHas = (r, f) => f === 'all' || (f === 'order' ? _monOrder(r) : f === 'urgent' ? ['exp','near'].includes(_monExp(r)) : _monExp(r) === f);
+        const _monGroup = r => ['exp','near'].includes(_monExp(r)) ? _monExp(r) : _monOrder(r) ? 'order' : _monExp(r);
+        async function lapMonLoad() {
+          _mon = { rows: [], f: 'all', q: '', empty: false };
+          const box = document.getElementById('lap-result');
+          box.innerHTML = '<p class="p-4 text-sm text-gray-500">Memuat...</p>';
+          try {
+            const d = await _lapGet('action=getLapMonitor');
+            if (!box.isConnected) return;
+            _mon.rows = d.rows;
+            box.className = '';
+            box.innerHTML = `<div id="mon-chips" class="flex flex-wrap gap-2 mb-3"></div>
+              <div class="flex flex-wrap items-center gap-3 mb-3">
+                <input type="search" oninput="_mon.q=this.value;lapMonRender()" placeholder="Cari kode rak, ID, atau nama barang..." class="flex-1 min-w-0 border rounded-lg px-3 py-2 text-sm bg-white">
+                <label class="flex items-center gap-2 text-sm text-gray-600"><input type="checkbox" onchange="_mon.empty=this.checked;lapMonRender()"> Tampilkan rak kosong</label>
+                <button onclick="lapMonAsk()" class="px-4 py-2 rounded-lg bg-amber-500 text-white text-sm font-semibold">Download PDF</button>
+              </div><div id="mon-table" class="overflow-x-auto bg-white rounded-xl border"></div>`;
+            lapMonRender();
+          } catch (e) { if (box.isConnected) box.innerHTML = ''; showAlert('error', 'Gagal', e.message); }
+        }
+        function _monRows(f) {
+          const q = _mon.q.trim().toLowerCase();
+          return _mon.rows.filter(r => (_mon.empty || r.id) && _monHas(r, f) && (!q || (r.rak + ' ' + r.id + ' ' + r.name).toLowerCase().includes(q)));
+        }
+        function lapMonSet(f) { _mon.f = f; lapMonRender(); }
+        function lapMonRender() {
+          const chips = [['all','Semua','#374151'], ..._MON.slice(0, 4)];
+          document.getElementById('mon-chips').innerHTML = chips.map(([k, l, c]) => `<button onclick="lapMonSet('${k}')" aria-pressed="${_mon.f === k}" class="px-3 py-2 rounded-full border text-sm font-semibold" style="${_mon.f === k ? `background:${c};border-color:${c};color:#fff` : `background:#fff;color:${c}`}">${l} (${_monRows(k).length})</button>`).join('');
+          const rows = _monRows(_mon.f), e = v => escapeHtml(String(v || '-'));
+          const tag = (t, c) => `<span class="px-2 py-1 rounded-full text-xs font-semibold whitespace-nowrap" style="color:${c};background:${c}18">${e(t)}</span>`;
+          const html = _MON.map(([k, label, c]) => {
+            const g = rows.filter(r => _monGroup(r) === k);
+            if (!g.length) return '';
+            return `<tr><td colspan="8" class="p-2 font-bold" style="color:${c};background:${c}12;border-left:4px solid ${c}">${label} · ${g.length} baris</td></tr>` + g.map(r => {
+              const pct = parseFloat(String(r.occ).replace(',', '.')) || 0, x = _monExp(r);
+              return `<tr class="border-b"><td class="p-2 font-mono font-semibold whitespace-nowrap">${e(r.rak)}</td><td class="p-2 font-mono">${e(r.id)}</td><td class="p-2">${r.id ? e(r.name) : '<i class="text-gray-400">Rak kosong</i>'}</td><td class="p-2 text-right font-semibold">${e(r.qty)}</td>
+                <td class="p-2" style="min-width:130px"><div class="h-2 rounded-full bg-gray-200"><div class="h-2 rounded-full" style="width:${Math.min(pct, 100)}%;background:${pct >= 80 ? '#dc2626' : pct >= 50 ? '#f59e0b' : '#16a34a'}"></div></div><div class="text-xs text-gray-500 mt-1">${e(r.occ)}</div></td>
+                <td class="p-2 whitespace-nowrap">${r.stock ? tag(r.stock, _monOrder(r) ? '#d97706' : '#16a34a') : '-'}${_monOrder(r) ? '<div class="text-xs font-semibold text-amber-700 mt-1">Need Order</div>' : ''}</td><td class="p-2 whitespace-nowrap">${e(r.exp)}</td><td class="p-2">${r.expStat ? tag(r.expStat, _MON.find(m => m[0] === x)[2]) : '-'}</td></tr>`;
+            }).join('');
+          }).join('');
+          document.getElementById('mon-table').innerHTML = html ? `<table class="w-full text-sm"><thead><tr class="bg-gray-100 text-left">${['Kode Rak','ID Barang','Nama Barang','Qty','Occupancy','Kondisi Stock','Expired Date','Kondisi Expired'].map(h => `<th class="p-2">${h}</th>`).join('')}</tr></thead><tbody>${html}</tbody></table>` : '<p class="p-4 text-sm text-gray-500">Tidak ada data yang cocok.</p>';
+        }
+        const _MON_PRINT = [['all','Semua data'],['order','Hanya data Need Order'],['urgent','Hanya data Expired & Mendekati Expired'],['safe','Hanya data Aman']];
+        function lapMonAsk() {
+          const m = document.createElement('div');
+          m.id = 'mon-modal';
+          m.className = 'fixed inset-0 flex items-center justify-center p-4';
+          m.style.cssText = 'background:rgba(0,0,0,.45);z-index:9999';
+          m.onclick = ev => { if (ev.target === m) m.remove(); };
+          m.innerHTML = `<div class="bg-white rounded-2xl p-5 w-full max-w-sm shadow-xl"><h2 class="text-lg font-semibold text-gray-700 mb-3">Pilih hasil cetak</h2>${_MON_PRINT.map(([k, l]) => { const n = _monPrintRows(k).length; return `<button ${n ? '' : 'disabled'} onclick="this.closest('#mon-modal').remove();lapMonPdf('${k}')" class="flex justify-between w-full border rounded-lg px-3 py-3 mb-2 text-sm font-semibold text-gray-700 hover:bg-amber-50 disabled:opacity-40"><span>${l}</span><span class="text-gray-400">${n}</span></button>`; }).join('')}<button onclick="this.closest('#mon-modal').remove()" class="w-full py-2 text-sm text-gray-500">Batal</button></div>`;
+          document.body.appendChild(m);
+        }
+        const _monPrintRows = k => _mon.rows.filter(r => r.id && _monHas(r, k));
+        async function lapMonPdf(kind) {
+          try {
+            await _ensureJsPDF();
+            const doc = new window.jspdf.jsPDF('p', 'mm', 'a4'), pw = doc.internal.pageSize.getWidth(), mx = 10;
+            try { doc.addImage(HEADER_BG_IMG, 'PNG', 0, 0, pw, 32); } catch (_) { }
+            const logo = await loadImageAsDataURL(NOD_LOGO_URL);
+            if (logo) { const s = getImageFitDims(logo, 26, 14); doc.addImage(logo.dataUrl, logo.format, mx, 8, s.w, s.h); } else drawFallbackLogo(doc, mx);
+            doc.setTextColor(17, 24, 39); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+            doc.text('MONITORING SKU & RAK', pw - mx, 14, { align: 'right' });
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+            doc.text(_MON_PRINT.find(p => p[0] === kind)[1], pw - mx, 20, { align: 'right' });
+            doc.text('Warehouse Klapa Nunggal NOD. | Dicetak ' + new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }), pw - mx, 25, { align: 'right' });
+            const body = [], rows = _monPrintRows(kind);
+            _MON.forEach(([k, label, , fill]) => {
+              const g = rows.filter(r => (kind === 'order' ? 'order' : _monGroup(r)) === k);
+              if (!g.length) return;
+              body.push([{ content: label + ' (' + g.length + ' baris)', colSpan: 7, styles: { fillColor: fill, fontStyle: 'bold' } }]);
+              g.forEach(r => body.push([r.rak, r.id, r.name, r.qty, (r.stock || '-') + (_monOrder(r) ? '\nNeed Order' : ''), r.exp || '-', r.expStat || '-'].map(String)));
+            });
+            doc.autoTable({
+              head: [['Kode Rak','ID Barang','Nama Barang','Qty','Kondisi Stock','Expired Date','Kondisi Expired']], body, startY: 36, margin: { left: mx, right: mx, bottom: 12 }, theme: 'grid', rowPageBreak: 'avoid',
+              styles: { fontSize: 8, cellPadding: 1.8, valign: 'middle' }, headStyles: { fillColor: [245, 158, 11] },
+              columnStyles: { 0: { cellWidth: 17 }, 1: { cellWidth: 17 }, 3: { cellWidth: 13, halign: 'center' }, 4: { cellWidth: 24 }, 5: { cellWidth: 22 }, 6: { cellWidth: 26 } },
+              didDrawPage: () => { doc.setFontSize(7); doc.setTextColor(120); doc.text('Halaman ' + doc.getNumberOfPages(), pw - mx, 292, { align: 'right' }); }
+            });
+            doc.save('Monitoring_SKU_Rak_' + kind + '.pdf');
+          } catch (e) { showAlert('error', 'Gagal membuat PDF', e.message); }
+        }
+
         async function lapPdf(type) {
             const d = _lap[type], C = _LAP[type];
             if (!d) return;
