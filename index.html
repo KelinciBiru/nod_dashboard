@@ -9207,6 +9207,8 @@
                 <button type="button" class="jb-pbtn" style="width:100%;margin-bottom:.5rem" onclick="jbStPdf(this)">⬇ Download PDF Hari Ini</button>
                 <button type="button" class="jb-pbtn" style="width:100%;margin-bottom:.8rem" onclick="jbStPdfAll(this)">⬇ Download PDF Stock Keseluruhan</button>
                 <div class="jb-rt-bar">
+                    <span class="jb-lbl">No Pesanan Pembelian (opsional)</span>
+                    <input id="jb-st-po" class="jb-in" type="text" maxlength="60" autocomplete="off" placeholder="Isi No Pesanan Pembelian" value="${escapeHtml(_jbSt.po)}" style="width:100%;margin-bottom:.9rem" oninput="jbStPo(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();_jbStEl('jb-st-rak').focus();}">
                     <span class="jb-lbl">Kode Rak</span>
                     ${_jbStScanRow('jb-st-rak', 'Scan / ketik kode rak', 'jbStRak(this.value)', 'jbStCamRak()')}
                     <div id="jb-st-rmsg" class="jb-msg"></div>
@@ -9237,8 +9239,6 @@
                     <select id="jb-st-sel" class="jb-in" style="width:100%;margin-bottom:.75rem" onchange="jbStSelect(this.value)"></select>
                     <span class="jb-lbl">Qty</span>
                     <div class="jb-stepq" style="margin-bottom:.9rem"><button type="button" onclick="jbStQty(_jbSt.qty-1)">−</button><input id="jb-st-qty" class="jb-in" style="width:6rem;text-align:center" type="number" inputmode="numeric" min="1" value="${_jbSt.qty}" onchange="jbStQty(this.value)"><button type="button" onclick="jbStQty(_jbSt.qty+1)">+</button></div>
-                    <span class="jb-lbl">No Pesanan Pembelian (opsional)</span>
-                    <input id="jb-st-po" class="jb-in" type="text" maxlength="60" autocomplete="off" placeholder="Isi No Pesanan Pembelian" value="${escapeHtml(_jbSt.po)}" style="width:100%;margin-bottom:.9rem" oninput="jbStPo(this.value)">
                     <span class="jb-lbl">Expired Date (opsional)</span>
                     <input id="jb-st-exp" class="jb-in" type="date" value="${_jbSt.exp}" style="width:100%;margin-bottom:.9rem" onchange="jbStExp(this.value)">
                     <button type="button" class="jb-pbtn" id="jb-st-save" onclick="jbStSave()">Simpan ke Rak</button>
