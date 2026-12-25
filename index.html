@@ -9188,7 +9188,7 @@
         // =========================================================================
         // STOCK RAK — scan kode rak > Tambahkan Item / Lihat Stock
         // =========================================================================
-        let _jbSt = { rak: '', view: 'add', items: null, sel: null, qty: 1, exp: '', busy: false, batch: null, seq: 0 };
+        let _jbSt = { rak: '', view: 'add', items: null, sel: null, qty: 1, exp: '', po: '', busy: false, batch: null, seq: 0 };
         const _jbStEl = id => document.getElementById(id);
         function jbStMsg(id, type, text) { const el = _jbStEl(id); if (el) { el.className = 'jb-msg ' + (type || ''); el.textContent = text || ''; } }
         function _jbStScanRow(id, ph, enter, cam) {
@@ -9237,6 +9237,8 @@
                     <select id="jb-st-sel" class="jb-in" style="width:100%;margin-bottom:.75rem" onchange="jbStSelect(this.value)"></select>
                     <span class="jb-lbl">Qty</span>
                     <div class="jb-stepq" style="margin-bottom:.9rem"><button type="button" onclick="jbStQty(_jbSt.qty-1)">−</button><input id="jb-st-qty" class="jb-in" style="width:6rem;text-align:center" type="number" inputmode="numeric" min="1" value="${_jbSt.qty}" onchange="jbStQty(this.value)"><button type="button" onclick="jbStQty(_jbSt.qty+1)">+</button></div>
+                    <span class="jb-lbl">No Pesanan Pembelian (opsional)</span>
+                    <input id="jb-st-po" class="jb-in" type="text" maxlength="60" autocomplete="off" placeholder="Isi No Pesanan Pembelian" value="${escapeHtml(_jbSt.po)}" style="width:100%;margin-bottom:.9rem" oninput="jbStPo(this.value)">
                     <span class="jb-lbl">Expired Date (opsional)</span>
                     <input id="jb-st-exp" class="jb-in" type="date" value="${_jbSt.exp}" style="width:100%;margin-bottom:.9rem" onchange="jbStExp(this.value)">
                     <button type="button" class="jb-pbtn" id="jb-st-save" onclick="jbStSave()">Simpan ke Rak</button>
@@ -9280,6 +9282,7 @@
                 `<option value="${_jbSt.items.indexOf(x)}"${x === _jbSt.sel ? ' selected' : ''}>${x.id ? escapeHtml(x.id) + ' — ' : ''}${escapeHtml(x.name)}</option>`).join('');
         }
         function jbStSelect(i) { _jbSt.sel = i === '' ? null : _jbSt.items[Number(i)]; _jbSt.qty = 1; _jbSt.batch = null; _jbStEl('jb-st-qty').value = 1; jbStExp(''); jbStUpdateExist(); }
+        function jbStPo(v) { _jbSt.po = v.trim(); _jbSt.batch = null; }
         function jbStExp(v) { _jbSt.exp = v || ''; _jbSt.batch = null; const el = _jbStEl('jb-st-exp'); if (el) el.value = _jbSt.exp; }
         function jbStQty(v) { _jbSt.qty = Math.max(1, Math.min(99999, parseInt(v, 10) || 1)); _jbSt.batch = null; _jbStEl('jb-st-qty').value = _jbSt.qty; jbStUpdateExist(); }
         /** Cari ID paling dekat: persis > diawali kode > mengandung kode > kode hasil scan mengandung ID (min. 4 karakter). */
@@ -9319,13 +9322,17 @@
             if (!it) { showAlert('warning', 'Item belum dipilih', 'Scan atau pilih produk dulu.'); return; }
             _jbSt.busy = true; showProgressOverlay('Menyimpan stock rak…');
             if (!_jbSt.batch) _jbSt.batch = 'st_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-            const body = JSON.stringify({ action: 'simpanStockRak', token: sessionToken, batchId: _jbSt.batch, rak, id: it.id, name: it.name, qty, exp: _jbSt.exp || '' });
+            const body = JSON.stringify({ action: 'simpanStockRak', token: sessionToken, batchId: _jbSt.batch, rak, id: it.id, name: it.name, qty, exp: _jbSt.exp || '', po: _jbSt.po || '' });
+            const po = _jbSt.po, exp = _jbSt.exp;
             const send = () => fetchWriteWithRetry(PO_GAS_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain' }, body }, 30000);
             try {
                 let j; try { j = await send(); } catch (e) { if (e.isGasTimeout) j = await send(); else throw e; }
                 if (!j.success) throw new Error(j.message || 'Server menolak permintaan');
                 _jbSt.sel = null; jbStQty(1); jbStExp(''); jbStFilter();
                 jbStMsg('jb-st-imsg', 'ok', '✓ Tersimpan di rak ' + rak + (j.batch ? ' · ' + j.batch : ''));
+                if (po && exp && j.inboundError) showAlert('warning', 'Stock tersimpan, Inbound gagal', escapeHtml(j.inboundError));
+                else if (po && exp && j.inbound === 0) showAlert('warning', 'Stock tersimpan, Inbound tidak berubah', 'Tidak ada baris SKU ini dengan No PO ' + escapeHtml(po) + ' yang Expired Date-nya masih kosong di sheet Inbound.');
+                else if (j.inbound) jbStMsg('jb-st-imsg', 'ok', '✓ Tersimpan di rak ' + rak + (j.batch ? ' · ' + j.batch : '') + ' · Inbound: ' + j.inbound + ' baris');
                 await jbStFetchRak();
                 showToastAlert('success', 'Tersimpan', escapeHtml(it.name) + ' × ' + qty);
             } catch (e) { showAlert('error', 'Gagal menyimpan', escapeHtml(e.message || String(e))); }
@@ -9535,6 +9542,7 @@
             return `<div style="grid-column:1/-1;display:grid;gap:.5rem;padding:.7rem;border-radius:.7rem;background:#fef3c7">
                 <span class="jb-lbl" style="margin:0">Expired Date untuk ${r.noexp} unit yang belum punya Expired Date</span>
                 <input id="jb-st-ue-d" class="jb-in" type="date" style="width:100%">
+                <input id="jb-st-ue-po" class="jb-in" type="text" maxlength="60" autocomplete="off" placeholder="No Pesanan Pembelian (jika belum tercatat)" value="${escapeHtml(_jbSt.po)}" style="width:100%">
                 <div style="display:flex;gap:.5rem"><button type="button" class="jb-pbtn" style="flex:1" onclick="jbStUeSave(${i})">Update</button><button type="button" class="jb-btn" onclick="jbStUeOpen(-1)">Batal</button></div>
             </div>`;
         }
@@ -9544,7 +9552,7 @@
             if (!r || _jbSt.busy) return;
             if (!exp) { showAlert('warning', 'Expired Date kosong', 'Pilih tanggal dulu.'); return; }
             _jbSt.busy = true; showProgressOverlay('Mengupdate Expired Date…');
-            const body = JSON.stringify({ action: 'updateStockRakExp', token: sessionToken, rak: _jbSt.rak, id: r.id, name: r.name, exp });
+            const body = JSON.stringify({ action: 'updateStockRakExp', token: sessionToken, rak: _jbSt.rak, id: r.id, name: r.name, exp, po: (_jbStEl('jb-st-ue-po') || {}).value || '' });
             const send = () => fetchWriteWithRetry(PO_GAS_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain' }, body }, 30000);
             let ok = false;
             try {
