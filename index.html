@@ -8736,6 +8736,7 @@
             <div id="jb-view-order">
             <div id="jb-alert"></div>
             <div id="jb-kpis" class="jb-kpis"></div>
+            <div id="jb-appsnod"></div>
 
             <div class="jb-toolbar">
                 <div class="jb-search">
@@ -8870,10 +8871,45 @@
             return current;
         }
 
+        // [AppsNODxJubelio] Pesanan internal (No. SO- & Toko NOD.Store). Klik card = detail.
+        let _jbAppsOpen = false;
+        function jbToggleAppsNod() { _jbAppsOpen = !_jbAppsOpen; renderJubelio(); }
+        function _jbIsInternal(r) {
+            return /^SO-/i.test(r.no || '') && String(r.store || r.channel || '').replace(/\s+/g, '').toLowerCase() === 'nod.store';
+        }
+        function _jbRenderAppsNod(all) {
+            const el = document.getElementById('jb-appsnod');
+            if (!el) return;
+            const list = all.filter(_jbIsInternal).sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
+            const withAwb = list.filter(r => r.awb).length;
+            const resi = r => r.awb ? `<span class="jb-awb">${escapeHtml(r.awb)}</span>` : '<span class="jb-muted">Resi belum keluar</span>';
+            const head = cols => `<thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead>`;
+            const table = !list.length
+                ? '<div class="jb-empty"><b>Belum ada pesanan internal</b>Tidak ada No. SO- dari NOD.Store pada order yang dimuat.</div>'
+                : _jbAppsOpen
+                ? `<table class="jb-table">${head(['No. Order', 'Tanggal', 'Customer &amp; Alamat', '3PL &amp; No. Resi', 'Item', 'Total Qty', 'Status'])}<tbody>${list.map(r => `<tr>
+                    <td><div class="jb-no">${escapeHtml(r.no)}</div></td>
+                    <td class="jb-date">${_jbFormatDate(r.date)}</td>
+                    <td><div class="jb-cust-d">${escapeHtml(r.customer || '-')}</div><div class="jb-muted">${escapeHtml(r.address || 'Alamat belum tersedia')}</div></td>
+                    <td>${r.courier ? `<div>${escapeHtml(r.courier)}${r.service ? ' · ' + escapeHtml(r.service) : ''}</div>` : '<div class="jb-muted">3PL belum ada</div>'}${resi(r)}</td>
+                    <td class="jb-items">${_jbItemsHtml(r)}</td>
+                    <td class="jb-c"><span class="jb-total">${escapeHtml(r.totalQty || 0)}<small>pcs</small></span></td>
+                    <td>${_jbStatusBadge(r)}</td></tr>`).join('')}</tbody></table>`
+                : `<table class="jb-table" style="min-width:30rem">${head(['No. Pesanan', 'Toko', 'No. Resi'])}<tbody>${list.map(r => `<tr><td><div class="jb-no">${escapeHtml(r.no)}</div></td><td>${escapeHtml(r.store || r.channel)}</td><td>${resi(r)}</td></tr>`).join('')}</tbody></table>`;
+            el.innerHTML = `<div class="jb-panel" style="margin-bottom:1.25rem">
+                <button type="button" onclick="jbToggleAppsNod()" aria-expanded="${_jbAppsOpen}" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;width:100%;border:0;cursor:pointer;text-align:left;padding:1rem;background:#1f2937;color:#fff">
+                    <span><b style="font-size:1.1rem">AppsNODxJubelio</b><br><small>Toko NOD.Store · dari ${all.length} order yang dimuat · ${_jbAppsOpen ? 'Klik untuk tutup ▲' : 'Klik untuk detail ▼'}</small></span>
+                    <span><b style="font-size:1.5rem">${_jubelioLoadedAt ? list.length : '…'}</b> No. Pesanan &nbsp; <b style="color:#6ee7b7">${withAwb}</b> ada resi &nbsp; <b style="color:#fcd34d">${list.length - withAwb}</b> menunggu</span>
+                </button>
+                <div class="jb-scroll" style="max-height:26rem;overflow:auto">${table}</div>
+            </div>`;
+        }
+
         function renderJubelio() {
             const tbody = document.getElementById('jb-tbody');
             if (!tbody) return;
             const all = _jubelioRows;
+            _jbRenderAppsNod(all);
 
             // ── Kartu ringkasan: jumlah order & total qty per tahap ──
             const cnt = {}, qty = {};
