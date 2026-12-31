@@ -8212,6 +8212,15 @@
                 `<tr><td>${_lxE(r.label)}</td>${withPeriod ? `<td>${_lxE(r.periode)}</td>` : ''}${cell(r.in, _LX_IN)}${cell(r.out, _LX_OUT)}</tr>`).join('')}
                 <tr style="font-weight:700;background:#f9fafb"><td colspan="${withPeriod ? 2 : 1}">Total</td><td class="n">${_lxE(total.in)}</td><td class="n">${_lxE(total.out)}</td></tr></tbody></table></div></section>`;
         }
+        const _LX_ORD = 'Jumlah No. Pesanan per Minggu (Outbound)';
+        function _lxOrders(o) {
+            if (!o) return `<section class="lx-card"><h2>${_LX_ORD}</h2><p class="lx-sub">Data belum tersedia. Cek deploy GAS dan judul tabel di sheet.</p></section>`;
+            const max = Math.max(1, ...o.rows.map(r => _lxNum(r.jumlah)));
+            return `<section class="lx-card"><h2>${_LX_ORD}</h2><p class="lx-sub">${_lxE(o.shown)}</p><div class="lx-scroll"><table class="lx-t">
+                <thead><tr><th>Minggu</th><th>Periode</th><th class="n" style="color:${_LX_OUT}">No. Pesanan</th></tr></thead><tbody>${o.rows.map(r =>
+                `<tr><td>${_lxE(r.label)}</td><td>${_lxE(r.periode)}</td><td class="n" style="width:40%">${_lxE(r.jumlah)}<div class="lx-bar" style="width:${_lxNum(r.jumlah) / max * 100}%;background:${_LX_OUT};margin-left:auto"></div></td></tr>`).join('')}
+                <tr style="font-weight:700;background:#f9fafb"><td colspan="2">Total</td><td class="n">${_lxE(o.total)}</td></tr></tbody></table></div></section>`;
+        }
         async function lapIoLoad() {
             const box = document.getElementById('lap-result'), pdf = document.getElementById('lap-pdf');
             _lap.io = null; box.className = ''; box.innerHTML = '<p class="p-4 text-sm text-gray-500">Memuat...</p>';
@@ -8220,7 +8229,8 @@
                 if (!box.isConnected) return;
                 _lap.io = d; pdf.disabled = false;
                 box.innerHTML = _LX_CSS + `<div class="lx-grid">${_lxTop(d.week, _LX_OUT)}${_lxTop(d.month, _LX_OUT)}</div>
-                    <div class="lx-grid">${_lxFlow('Inbound vs Outbound per Minggu', d.bulan + ' ' + d.tahunMinggu, 'Minggu', d.weekly, d.weeklyTotal, true)}${_lxFlow('Inbound vs Outbound per Bulan', 'Tahun ' + d.tahunBulan, 'Bulan', d.monthly, d.monthlyTotal, false)}</div>`;
+                    <div class="lx-grid">${_lxFlow('Inbound vs Outbound per Minggu', d.bulan + ' ' + d.tahunMinggu, 'Minggu', d.weekly, d.weeklyTotal, true)}${_lxFlow('Inbound vs Outbound per Bulan', 'Tahun ' + d.tahunBulan, 'Bulan', d.monthly, d.monthlyTotal, false)}</div>
+                    <div class="lx-grid">${_lxOrders(d.orders)}</div>`;
             } catch (e) { if (box.isConnected) box.innerHTML = ''; showAlert('error', 'Gagal', e.message); }
         }
 
@@ -8303,6 +8313,12 @@
                 };
                 flow('Inbound vs Outbound per Minggu', d.bulan + ' ' + d.tahunMinggu, 'Minggu', d.weekly, d.weeklyTotal, true);
                 flow('Inbound vs Outbound per Bulan', 'Tahun ' + d.tahunBulan, 'Bulan', d.monthly, d.monthlyTotal, false);
+                if (d.orders) {
+                    const o = d.orders;
+                    section(_LX_ORD, o.shown, 12 + (o.rows.length + 2) * 6);
+                    table({ head: [['Minggu', 'Periode', 'No. Pesanan']], body: o.rows.map(r => [r.label, r.periode, r.jumlah].map(String)),
+                        foot: [[{ content: 'Total', colSpan: 2 }, String(o.total)]], columnStyles: { 2: { halign: 'center' } } });
+                }
                 const pages = doc.getNumberOfPages();
                 for (let i = 1; i <= pages; i++) {
                     doc.setPage(i); header();
