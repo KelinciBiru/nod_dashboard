@@ -8737,6 +8737,7 @@
             <div id="jb-alert"></div>
             <div id="jb-kpis" class="jb-kpis"></div>
             <div id="jb-appsnod"></div>
+            <div id="jb-check"></div>
 
             <div class="jb-toolbar">
                 <div class="jb-search">
@@ -8871,6 +8872,59 @@
             return current;
         }
 
+        // [CHECK ORDER] why-nod (Waiting for Pickup) x pesanan Jubelio, cocok via Customer / Penerima
+        let _jbCk = null, _jbCkFilter = 'all';
+        const JB_CK_LABEL = { all: 'Semua', no: 'Belum masuk', cek: 'Perlu dicek', ok: 'Sudah masuk' };
+        function _jbCkMatch(nod, jb) {
+            const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const names = r => [norm(r.customer), norm(r.recipient)].filter(Boolean);
+            const exact = (a, b) => names(a).some(x => names(b).includes(x));
+            const near = (a, b) => names(a).some(x => names(b).some(y => {
+                let p = x.split(' '), q = y.split(' ');
+                if (p.length > q.length) [p, q] = [q, p];
+                return p.every(w => q.includes(w));
+            }));
+            const used = new Set();
+            const res = nod.map(o => ({ o, st: 'no', jb: null }));
+            [['ok', exact], ['cek', near]].forEach(([st, fn]) => res.forEach(r => {
+                if (r.jb) return;
+                const i = jb.findIndex((j, k) => !used.has(k) && fn(r.o, j));
+                if (i >= 0) { used.add(i); r.jb = jb[i]; r.st = st; }
+            }));
+            return res;
+        }
+        async function jbCheckOrder() {
+            const el = document.getElementById('jb-check');
+            if (!el) return;
+            el.innerHTML = '<div class="jb-panel" style="margin-bottom:1.25rem;padding:1rem">Mencocokkan data why-nod dengan Jubelio…</div>';
+            try {
+                const res = await fetchWithRetry(PO_GAS_URL + '?action=getNodCheckOrder&t=' + Date.now(), {}, 90000);
+                const data = await res.json();
+                if (data.error || data.success === false) throw new Error(data.message || data.error);
+                _jbCk = _jbCkMatch(data.nod || [], data.jubelio || []);
+                _jbCkFilter = 'all';
+                _jbCkDraw();
+            } catch (err) {
+                el.innerHTML = `<div class="jb-panel" style="margin-bottom:1.25rem"><div class="jb-error">Check Order gagal: ${escapeHtml(err.message)}<br><button type="button" class="jb-link" onclick="jbCheckOrder()">Coba lagi</button></div></div>`;
+            }
+        }
+        function _jbCkDraw() {
+            const el = document.getElementById('jb-check');
+            if (!el || !_jbCk) return;
+            const n = k => k === 'all' ? _jbCk.length : _jbCk.filter(r => r.st === k).length;
+            const color = { ok: '#047857', cek: '#b45309', no: '#b91c1c' };
+            const chips = Object.keys(JB_CK_LABEL).map(k => `<button type="button" class="jb-btn" style="${k === _jbCkFilter ? 'border-color:#b45309;color:#b45309' : ''}" onclick="_jbCkFilter='${k}';_jbCkDraw()">${JB_CK_LABEL[k]} ${n(k)}</button>`).join('');
+            const rows = _jbCk.filter(r => _jbCkFilter === 'all' || r.st === _jbCkFilter).map(r => `<tr>
+                <td><div class="jb-no">${escapeHtml(r.o.no)}</div></td><td>${escapeHtml(r.o.customer || '-')}</td><td>${escapeHtml(r.o.recipient || '-')}</td>
+                <td>${r.jb ? `${escapeHtml(r.jb.no)}<div class="jb-muted">${escapeHtml(r.jb.customer || '-')} / ${escapeHtml(r.jb.recipient || '-')}</div>` : '<span class="jb-muted">Tidak ditemukan</span>'}</td>
+                <td><b style="color:${color[r.st]}">${JB_CK_LABEL[r.st]}</b></td></tr>`).join('');
+            el.innerHTML = `<div class="jb-panel" style="margin-bottom:1.25rem">
+                <div style="display:flex;flex-wrap:wrap;gap:.5rem;padding:.75rem 1rem">${chips}<button type="button" class="jb-btn" onclick="_jbCk=null;document.getElementById('jb-check').innerHTML=''">Tutup</button></div>
+                <div style="max-height:30rem;overflow:auto"><table class="jb-table" style="min-width:40rem">
+                <thead><tr><th>Order why-nod</th><th>Customer Name</th><th>Penerima</th><th>Pesanan Jubelio</th><th>Hasil</th></tr></thead>
+                <tbody>${rows || '<tr><td colspan="5">Tidak ada order.</td></tr>'}</tbody></table></div></div>`;
+        }
+
         // [AppsNODxJubelio] Pesanan internal (No. SO- & Toko NOD.Store). Klik card = detail.
         let _jbAppsOpen = false;
         function jbToggleAppsNod() { _jbAppsOpen = !_jbAppsOpen; renderJubelio(); }
@@ -8901,6 +8955,7 @@
                     <span><b style="font-size:1.1rem">AppsNODxJubelio</b><br><small>Toko NOD.Store · dari ${all.length} order yang dimuat · ${_jbAppsOpen ? 'Klik untuk tutup ▲' : 'Klik untuk detail ▼'}</small></span>
                     <span><b style="font-size:1.5rem">${_jubelioLoadedAt ? list.length : '…'}</b> No. Pesanan &nbsp; <b style="color:#6ee7b7">${withAwb}</b> ada resi &nbsp; <b style="color:#fcd34d">${list.length - withAwb}</b> menunggu</span>
                 </button>
+                <div style="padding:.6rem 1rem"><button type="button" class="jb-btn" onclick="jbCheckOrder()">Check Order</button></div>
                 <div class="jb-scroll" style="max-height:26rem;overflow:auto">${table}</div>
             </div>`;
         }
