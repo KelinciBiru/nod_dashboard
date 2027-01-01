@@ -8069,6 +8069,7 @@
                 <div class="flex flex-wrap gap-2 mb-4">${btn('po', 'Laporan PO Masuk')}${btn('stock', 'Laporan Stock')}${btn('mon', 'Monitoring SKU & RAK')}${btn('asset', 'Monitoring Asset')}${btn('io', 'Analisa In-Out')}</div>
                 ${tab === 'po' ? `<label class="block md:w-1/2 text-sm font-semibold text-gray-600 mb-3">No Pesanan Pembelian<select id="lap-po" onchange="lapLoad('po', this.value)" class="${_PIO_INPUT} mt-1"><option value="">Memuat...</option></select></label>` : ''}
                 <button id="lap-pdf" onclick="lapPdf('${tab}')" disabled ${tab === 'mon' || tab === 'asset' ? 'style="display:none"' : ''} class="px-4 py-2 mb-3 rounded-lg bg-amber-500 text-white text-sm font-semibold disabled:opacity-40">Download PDF</button>
+                <div id="lap-close" class="mb-3"></div>
                 <div id="lap-result" class="overflow-x-auto bg-white rounded-xl"></div>`;
             if (tab === 'mon') return lapMonLoad();
             if (tab === 'asset') return lapAssetLoad();
@@ -8082,18 +8083,44 @@
         async function lapLoad(type, po) {
             const box = document.getElementById('lap-result'), pdf = document.getElementById('lap-pdf');
             _lap[type] = null; pdf.disabled = true;
+            document.getElementById('lap-close').innerHTML = '';
             if (type === 'po' && !po) { box.innerHTML = ''; return; }
             box.innerHTML = '<p class="p-4 text-sm text-gray-500">Memuat...</p>';
             try {
                 const d = await _lapGet(type === 'po' ? 'action=getLapPO&po=' + encodeURIComponent(po) : 'action=getLapStock');
                 if (!box.isConnected || (po && document.getElementById('lap-po').value !== po)) return;
                 _lap[type] = d; pdf.disabled = !d.rows.length;
+                if (type === 'po' && d.rows.length) lapCloseRender(d);
                 const C = _LAP[type];
                 box.innerHTML = !d.rows.length ? '<p class="p-4 text-sm text-gray-500">Tidak ada data.</p>' : `<table class="w-full text-sm">
                     <thead><tr class="bg-gray-100 text-left">${C.head.map(h => `<th class="p-2">${h}</th>`).join('')}</tr></thead><tbody>${[..._lapGroups(d.rows)].map(([kat, rows]) =>
                     `<tr class="bg-amber-50 font-bold"><td class="p-2" colspan="6">${escapeHtml(kat)}</td></tr>` + rows.map(r => `<tr class="border-b">${C.keys.map(k => `<td class="p-2 ${k === 'match' && /kurang|lebih/i.test(r[k]) ? 'text-red-600 font-semibold' : ''}">${escapeHtml(String(r[k]))}</td>`).join('')}</tr>`).join('')).join('')}</tbody></table>`;
             } catch (err) { if (box.isConnected) box.innerHTML = ''; showAlert('error', 'Gagal', err.message); }
         }
+        function lapCloseRender(d) {
+            const on = !!d.closed;
+            document.getElementById('lap-close').innerHTML = `<label class="inline-flex items-center gap-3 text-sm font-semibold text-gray-700 ${on ? '' : 'cursor-pointer'}">
+                <input type="checkbox" role="switch" class="sr-only peer" ${on ? 'checked disabled' : ''} onchange="lapClosePO(this)">
+                <span class="relative inline-block w-11 h-6 rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400" style="background:${on ? '#16a34a' : '#d1d5db'}"><span class="absolute w-5 h-5 rounded-full bg-white shadow" style="top:2px;left:${on ? 22 : 2}px"></span></span>
+                <span>PO Closed${on && d.closedAt ? ` <span class="font-normal text-gray-500">pada ${escapeHtml(d.closedAt)}</span>` : ''}</span></label>`;
+        }
+        async function lapClosePO(el) {
+            const d = _lap.po;
+            el.checked = false;
+            if (!d || el.disabled) return;
+            el.disabled = true;
+            const kurang = d.rows.filter(r => Number(r.order) !== Number(r.recv)).length;
+            if (!await showConfirm('Close PO ' + d.po + '?', (kurang ? kurang + ' SKU Qty-nya belum sesuai. ' : '') + 'PO yang sudah di-close tidak bisa dibuka lagi dari aplikasi.')) { el.disabled = false; return; }
+            try {
+                const res = await fetchWithTimeout(PO_GAS_URL, { method: 'POST', body: JSON.stringify({ action: 'closePioPO', token: sessionToken, po: d.po }) }, 60000);
+                const j = await res.json();
+                if (!j.success) throw new Error(j.message || j.error || 'Gagal close PO.');
+                showAlert('success', 'PO Closed', d.po + ' berhasil di-close.');
+            } catch (err) { showAlert('error', 'Gagal', err.message); }
+            const sel = document.getElementById('lap-po');
+            if (sel && sel.value === d.po) lapLoad('po', d.po);
+        }
+
         // ── LAPORAN > MONITORING SKU & RAK ──
         let _mon = { rows: [], f: 'all', q: '', empty: false };
         const _MON = [['exp','Expired','#dc2626',[254,226,226]],['near','Mendekati Expired','#ea580c',[255,237,213]],['order','Need Order','#d97706',[254,243,199]],['safe','Aman','#16a34a',[220,252,231]],['none','Tanpa Expired Date','#6b7280',[243,244,246]]];
@@ -8345,6 +8372,7 @@
                 doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
                 doc.text(type === 'po' ? 'No PO: ' + d.po : 'Periode: ' + d.periode, pw - mx, 20, { align: 'right' });
                 doc.text('Warehouse Klapa Nunggal NOD. | Dicetak ' + now, pw - mx, 25, { align: 'right' });
+                if (type === 'po' && d.closed) doc.text('Status: CLOSED ' + (d.closedAt || ''), pw - mx, 30, { align: 'right' });
                 const body = [];
                 _lapGroups(d.rows).forEach((rows, kat) => {
                     body.push([{ content: kat + ' (' + rows.length + ' SKU)', colSpan: 6, styles: { fillColor: [254, 243, 199], fontStyle: 'bold' } }]);
