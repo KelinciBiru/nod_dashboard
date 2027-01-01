@@ -8924,6 +8924,29 @@
                 el.innerHTML = `<div class="jb-panel" style="margin-bottom:1.25rem"><div class="jb-error">Check Order gagal: ${escapeHtml(err.message)}<br><button type="button" class="jb-link" onclick="jbCheckOrder()">Coba lagi</button></div></div>`;
             }
         }
+        const JB_CK_PDF = { no: 'Belum masuk Pesanan Jubelio', ok: 'Sudah masuk Pesanan Jubelio', all: 'Cetak semua' };
+        async function jbCkPdf(kind) {
+            try {
+                const data = (_jbCk || []).filter(r => kind === 'all' || r.st === kind);
+                if (!data.length) return showAlert('error', 'Tidak ada data', 'Tidak ada order untuk pilihan ini.');
+                await _ensureJsPDF();
+                const doc = new window.jspdf.jsPDF('l', 'mm', 'a4'), pw = doc.internal.pageSize.getWidth(), ph = doc.internal.pageSize.getHeight(), mx = 10;
+                const title = kind === 'all' ? 'Semua hasil pencocokan' : JB_CK_PDF[kind];
+                doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text('PENCOCOKAN DATA AppsNODxJubelio', mx, 13);
+                doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+                doc.text(title + ' | ' + data.length + ' order | Dicetak ' + new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }), mx, 19);
+                doc.autoTable({
+                    head: [['No', 'Order why-nod', 'Customer Name', 'Penerima', 'Pesanan Jubelio', 'Customer / Penerima Jubelio', 'Hasil']],
+                    body: data.map((r, i) => [i + 1, r.o.no || '-', r.o.customer || '-', r.o.recipient || '-', r.jb ? r.jb.no : 'Tidak ditemukan',
+                        r.jb ? (r.jb.customer || '-') + ' / ' + (r.jb.recipient || '-') : '-', JB_CK_LABEL[r.st]].map(String)),
+                    startY: 24, margin: { left: mx, right: mx, bottom: 12 }, theme: 'grid', rowPageBreak: 'avoid',
+                    styles: { fontSize: 8, cellPadding: 1.8, valign: 'middle' }, headStyles: { fillColor: [31, 41, 55] },
+                    columnStyles: { 0: { cellWidth: 10, halign: 'center' }, 6: { cellWidth: 24, fontStyle: 'bold' } },
+                    didDrawPage: () => { doc.setFontSize(7); doc.text('Halaman ' + doc.getNumberOfPages(), pw - mx, ph - 5, { align: 'right' }); }
+                });
+                doc.save('Pencocokan_AppsNODxJubelio_' + { no: 'Belum_Masuk', ok: 'Sudah_Masuk', all: 'Semua' }[kind] + '.pdf');
+            } catch (e) { showAlert('error', 'Gagal membuat PDF', e.message); }
+        }
         function _jbCkDraw() {
             const el = document.getElementById('jb-check');
             if (!el || !_jbCk) return;
@@ -8935,7 +8958,10 @@
                 <td>${r.jb ? `${escapeHtml(r.jb.no)}<div class="jb-muted">${escapeHtml(r.jb.customer || '-')} / ${escapeHtml(r.jb.recipient || '-')}</div>` : '<span class="jb-muted">Tidak ditemukan</span>'}</td>
                 <td><b style="color:${color[r.st]}">${JB_CK_LABEL[r.st]}</b></td></tr>`).join('');
             el.innerHTML = `<div class="jb-panel" style="margin-bottom:1.25rem">
-                <div style="display:flex;flex-wrap:wrap;gap:.5rem;padding:.75rem 1rem">${chips}<button type="button" class="jb-btn" onclick="_jbCk=null;document.getElementById('jb-check').innerHTML=''">Tutup</button></div>
+                <div style="display:flex;flex-wrap:wrap;gap:.5rem;padding:.75rem 1rem">${chips}<button type="button" class="jb-btn" onclick="_jbCk=null;document.getElementById('jb-check').innerHTML=''">Tutup</button>
+                <details style="margin-left:auto"><summary class="jb-btn" style="cursor:pointer;list-style:none">Cetak PDF ▾</summary>
+                    <div style="display:flex;flex-direction:column;gap:.35rem;margin-top:.35rem">${Object.keys(JB_CK_PDF).map(k => `<button type="button" class="jb-btn" onclick="this.closest('details').open=false;jbCkPdf('${k}')">${JB_CK_PDF[k]} (${n(k)})</button>`).join('')}</div>
+                </details></div>
                 <div style="max-height:30rem;overflow:auto"><table class="jb-table" style="min-width:40rem">
                 <thead><tr><th>Order why-nod</th><th>Customer Name</th><th>Penerima</th><th>Pesanan Jubelio</th><th>Hasil</th></tr></thead>
                 <tbody>${rows || '<tr><td colspan="5">Tidak ada order.</td></tr>'}</tbody></table></div></div>`;
