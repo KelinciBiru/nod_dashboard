@@ -8654,6 +8654,17 @@
 
         let _jubelioRows = [];
         let _jbStageFilter = 'baru';
+        let _jbFast = '';   // '' | 'instan' | 'sameday' (dari kurir/layanan Jubelio)
+        function _jbFastOf(r) {
+            const t = ((r.courier || '') + ' ' + (r.service || '')).toLowerCase();
+            if (/same[\s_-]*day/.test(t)) return 'sameday';
+            return /\binstant?\b/.test(t) ? 'instan' : '';
+        }
+        function jbSetFast(k) {
+            _jbFast = _jbFast === k ? '' : k;
+            if (_jbFast) { _jbStageFilter = ''; _jbChannelFilter = ''; _jbStatusFilter = ''; }
+            renderJubelio();
+        }
         let _jbChannelFilter = '';
         let _jbStatusFilter = '';
         let _jbSort = 'auto';             // auto (= terbaru ter-update dulu) | old | new
@@ -8724,7 +8735,7 @@
                 jbStInit();
                 return;
             }
-            _jbStageFilter = 'baru'; _jbChannelFilter = ''; _jbStatusFilter = ''; _jbSort = 'auto'; _jbExpanded = {}; _jbTab = 'order';
+            _jbStageFilter = 'baru'; _jbFast = ''; _jbChannelFilter = ''; _jbStatusFilter = ''; _jbSort = 'auto'; _jbExpanded = {}; _jbTab = 'order';
             const skelRows = Array.from({ length: 5 }, () =>
                 `<tr>${'<td><span class="jb-skel" style="width:80%"></span></td>'.repeat(8)}</tr>`).join('');
             const skelCards = Array.from({ length: 4 }, () =>
@@ -8752,6 +8763,7 @@
             <div id="jb-view-order">
             <div id="jb-alert"></div>
             <div id="jb-kpis" class="jb-kpis"></div>
+<div id="jb-fast" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:.75rem;margin-bottom:1rem"></div>
             <div id="jb-appsnod"></div>
             <div id="jb-check"></div>
 
@@ -8861,13 +8873,13 @@
         }
 
         function jbShowBacklog() {
-            _jbStageFilter = 'baru'; _jbChannelFilter = ''; _jbStatusFilter = ''; _jbSort = 'auto';
+            _jbStageFilter = 'baru'; _jbFast = ''; _jbChannelFilter = ''; _jbStatusFilter = ''; _jbSort = 'auto';
             const s = document.getElementById('jb-sort'); if (s) s.value = 'auto';
             renderJubelio();
         }
 
         function jbResetFilters() {
-            _jbStageFilter = ''; _jbChannelFilter = ''; _jbStatusFilter = '';
+            _jbStageFilter = ''; _jbFast = ''; _jbChannelFilter = ''; _jbStatusFilter = '';
             const s = document.getElementById('jb-search'); if (s) s.value = '';
             renderJubelio();
         }
@@ -9029,6 +9041,19 @@
                     </button>`;
                 }).join('');
             }
+            const fe = document.getElementById('jb-fast');
+            if (fe) {
+                fe.innerHTML = [['instan', 'Instan', '⚡', '#c2410c', '#ffedd5'], ['sameday', 'SameDay', '☀', '#0369a1', '#e0f2fe']].map(([k, label, ico, c, bg]) => {
+                    const rows = all.filter(r => _jbFastOf(r) === k);
+                    const pcs = rows.reduce((t, r) => t + (Number(r.totalQty) || 0), 0);
+                    const wait = rows.filter(r => _jbStageOf(r) === 'baru').length;
+                    return `<button type="button" onclick="jbSetFast('${k}')" aria-pressed="${_jbFast === k}" style="text-align:left;cursor:pointer;padding:.85rem 1rem;border-radius:12px;border:1px solid ${_jbFast === k ? c : '#e5e7eb'};border-left:4px solid ${c};background:${_jbFast === k ? bg : '#fff'}">
+                        <div style="font-size:.8rem;font-weight:700;color:#6b7280"><span style="color:${c}">${ico}</span> ${label}</div>
+                        <div style="font-size:1.5rem;font-weight:800;color:#111827">${rows.length}</div>
+                        <div style="font-size:.75rem;color:#6b7280">${rows.length ? pcs + ' pcs · ' + wait + ' belum dikerjakan' : 'Tidak ada'}</div>
+                    </button>`;
+                }).join('');
+            }
             const al = document.getElementById('jb-alert');
             if (al) {
                 al.innerHTML = late ? `<div class="jb-alert">${JB_ICO.warn}<span><b>${late} order</b> belum dikerjakan sudah menunggu lebih dari ${JB_WAIT_LATE_H} jam.</span>${_jbStageFilter === 'baru' ? '' : '<button type="button" onclick="jbShowBacklog()">Lihat</button>'}</div>` : '';
@@ -9050,6 +9075,7 @@
             const x = document.getElementById('jb-search-x');
             if (x) x.classList.toggle('jb-hide', !q);
             const list = inStage.filter(r =>
+                (!_jbFast || _jbFastOf(r) === _jbFast) &&
                 (!_jbChannelFilter || r.channel === _jbChannelFilter) &&
                 (!_jbStatusFilter || (r.status || '-') === _jbStatusFilter) &&
                 (!q || r._search.indexOf(q) !== -1));
@@ -9062,11 +9088,11 @@
                 return tb - ta;
             });
 
-            const label = _jbStageFilter ? JB_STAGES[_jbStageFilter].label : 'Semua tahap';
+            const label = (_jbStageFilter ? JB_STAGES[_jbStageFilter].label : 'Semua tahap') + (_jbFast ? ' · ' + (_jbFast === 'instan' ? 'Instan' : 'SameDay') : '');
             const ce = document.getElementById('jb-count');
             if (ce) ce.innerHTML = `${list.length} order<small>· ${escapeHtml(label)}${oldFirst ? ' · terlama dulu' : ''}</small>`;
             const rs = document.getElementById('jb-reset');
-            if (rs) rs.classList.toggle('jb-hide', !(_jbStageFilter || _jbChannelFilter || _jbStatusFilter || q));
+            if (rs) rs.classList.toggle('jb-hide', !(_jbStageFilter || _jbFast || _jbChannelFilter || _jbStatusFilter || q));
 
             // ── Isi tabel (desktop) & kartu (HP) ──
             const cards = document.getElementById('jb-cards');
