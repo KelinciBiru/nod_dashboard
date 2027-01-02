@@ -296,6 +296,15 @@
          Bug-bug ini SUDAH ADA SEBELUM perubahan Neumorphism (murni gap
          antara JS & hasil build Tailwind, berlaku di semua ukuran layar,
          bukan style baru) — ditemukan & diperbaiki di sini saat testing. -->
+    <style id="lap-po-closed-style">
+.lpc{display:inline-flex;align-items:center;gap:10px;border:0;background:none;padding:4px 0;font-size:14px;font-weight:600;color:#374151;cursor:pointer}
+.lpc i{position:relative;flex:none;width:44px;height:24px;border-radius:99px;background:#d1d5db;transition:background .2s}
+.lpc i:after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .2s}
+.lpc[aria-checked=true] i{background:#16a34a}
+.lpc[aria-checked=true] i:after{transform:translateX(20px)}
+.lpc:disabled{cursor:default}
+.lpc small{font-size:13px;font-weight:400;color:#6b7280}
+    </style>
     <style id="fix-missing-tailwind-utilities">
         .bottom-4 {
             bottom: 1rem
@@ -8099,14 +8108,10 @@
         }
         function lapCloseRender(d) {
             const on = !!d.closed;
-            document.getElementById('lap-close').innerHTML = `<label class="inline-flex items-center gap-3 text-sm font-semibold text-gray-700 ${on ? '' : 'cursor-pointer'}">
-                <input type="checkbox" role="switch" class="sr-only peer" ${on ? 'checked disabled' : ''} onchange="lapClosePO(this)">
-                <span class="relative inline-block w-11 h-6 rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400" style="background:${on ? '#16a34a' : '#d1d5db'}"><span class="absolute w-5 h-5 rounded-full bg-white shadow" style="top:2px;left:${on ? 22 : 2}px"></span></span>
-                <span>PO Closed${on && d.closedAt ? ` <span class="font-normal text-gray-500">pada ${escapeHtml(d.closedAt)}</span>` : ''}</span></label>`;
+            document.getElementById('lap-close').innerHTML = `<button type="button" class="lpc" role="switch" aria-checked="${on}" ${on ? 'disabled' : ''} onclick="lapClosePO(this)"><i></i><span>PO Closed${on && d.closedAt ? ` <small>pada ${escapeHtml(d.closedAt)}</small>` : ''}</span></button>`;
         }
         async function lapClosePO(el) {
             const d = _lap.po;
-            el.checked = false;
             if (!d || el.disabled) return;
             el.disabled = true;
             const kurang = d.rows.filter(r => Number(r.order) !== Number(r.recv)).length;
