@@ -681,6 +681,14 @@
         .jb-ship { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; }
         .jb-3pl { display: inline-block; padding: .2rem .6rem; border-radius: .5rem; background: #eff6ff; color: #1d4ed8; font-size: .75rem; font-weight: 700; }
         .jb-awb { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .75rem; color: #4b5563; overflow-wrap: anywhere; }
+        .jb-resi { display: inline-flex; align-items: center; gap: .3rem; max-width: 100%; }
+        .jb-resi .jb-awb { min-width: 0; }
+        .jb-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; padding: 0; border: 1px solid #e5e7eb; border-radius: .4rem; background: #fff; color: #6b7280; cursor: pointer; }
+        .jb-copy:hover { border-color: #f59e0b; color: #b45309; background: #fffbeb; }
+        .jb-copy:focus-visible { outline: 2px solid #f59e0b; outline-offset: 1px; }
+        .jb-copy svg { width: .85rem; height: .85rem; }
+        .jb-copy.ok { border-color: #a7f3d0; background: #ecfdf5; color: #047857; }
+        @media (max-width: 767px) { .jb-copy { width: 2.1rem; height: 2.1rem; } .jb-copy svg { width: 1rem; height: 1rem; } }
         .jb-card .jb-items { min-width: 0; max-width: none; }
         .jb-card .jb-item { padding: .4rem 0; }
         .jb-card .jb-item-name { font-size: .8125rem; }
@@ -9073,7 +9081,7 @@
             if (!el) return;
             const list = all.filter(_jbIsInternal).sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
             const withAwb = list.filter(r => r.awb).length;
-            const resi = r => r.awb ? `<span class="jb-awb">${escapeHtml(r.awb)}</span>` : '<span class="jb-muted">Resi belum keluar</span>';
+            const resi = r => r.awb ? _jbResiHtml(r.awb) : '<span class="jb-muted">Resi belum keluar</span>';
             const head = cols => `<thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead>`;
             const table = !list.length
                 ? '<div class="jb-empty"><b>Belum ada pesanan internal</b>Tidak ada No. SO- dari NOD.Store pada order yang dimuat.</div>'
@@ -9283,9 +9291,35 @@
         }
 
         // ---------- kolom alamat / 3PL untuk tabel & kartu ----------
+        const JB_COPY_ICO = '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg>';
+        const JB_CHECK_ICO = '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
+        function _jbResiHtml(awb) {
+            return `<span class="jb-resi"><span class="jb-awb">${escapeHtml(awb)}</span><button type="button" class="jb-copy" data-awb="${escapeHtml(awb)}" onclick="jbCopyResi(this)" title="Salin No. Resi" aria-label="Salin No. Resi">${JB_COPY_ICO}</button></span>`;
+        }
+        // Cadangan untuk browser / WebView tanpa Clipboard API
+        function _jbCopyFallback(text) {
+            const t = document.createElement('textarea');
+            t.value = text; t.setAttribute('readonly', '');
+            t.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+            document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+            t.remove();
+            return ok;
+        }
+        async function jbCopyResi(btn) {
+            const awb = btn.dataset.awb;
+            let ok = false;
+            try { await navigator.clipboard.writeText(awb); ok = true; } catch (e) { ok = _jbCopyFallback(awb); }
+            if (!ok) { showToastAlert('error', 'Gagal menyalin', 'Blok nomor resi lalu salin manual.'); return; }
+            btn.classList.add('ok'); btn.innerHTML = JB_CHECK_ICO; btn.title = 'Tersalin';
+            clearTimeout(btn._t);
+            btn._t = setTimeout(() => { btn.classList.remove('ok'); btn.innerHTML = JB_COPY_ICO; btn.title = 'Salin No. Resi'; }, 1500);
+            showToastAlert('success', 'Resi disalin', escapeHtml(awb), 2000);
+        }
         function _jbShipHtml(r) {
             if (!r.courier && !r.awb) return '<span class="jb-muted">3PL belum ada</span>';
-            return `<div class="jb-ship">${r.courier ? `<span class="jb-3pl">${escapeHtml(r.courier)}${r.service ? ' · ' + escapeHtml(r.service) : ''}</span>` : ''}${r.awb ? `<span class="jb-awb">${escapeHtml(r.awb)}</span>` : ''}</div>`;
+            return `<div class="jb-ship">${r.courier ? `<span class="jb-3pl">${escapeHtml(r.courier)}${r.service ? ' · ' + escapeHtml(r.service) : ''}</span>` : ''}${r.awb ? _jbResiHtml(r.awb) : ''}</div>`;
         }
         function _jbPhoneHtml(r) {
             const p = String(r.phone || '').trim();
