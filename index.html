@@ -8236,13 +8236,60 @@
                 <thead><tr><th>No.</th><th>SKU</th><th>Nama Barang</th><th class="n">Qty Keluar</th></tr></thead><tbody>${t.rows.map(r =>
                 `<tr><td>${_lxE(r.no)}</td><td>${_lxE(r.sku)}</td><td>${_lxE(r.name)}<div class="lx-bar" style="width:${_lxNum(r.qty) / max * 100}%;background:${color}"></div></td><td class="n"><b>${_lxE(r.qty)}</b></td></tr>`).join('') || '<tr><td colspan="4">Belum ada data.</td></tr>'}</tbody></table></div></section>`;
         }
-        function _lxFlow(title, sub, first, rows, total, withPeriod) {
+        function _lxFlow(title, sub, first, rows, total, withPeriod, ctl = '') {
             const max = Math.max(1, ...rows.flatMap(r => [_lxNum(r.in), _lxNum(r.out)]));
             const cell = (v, c) => `<td class="n" style="width:24%">${_lxE(v)}<div class="lx-bar" style="width:${_lxNum(v) / max * 100}%;background:${c};margin-left:auto"></div></td>`;
-            return `<section class="lx-card"><h2>${title}</h2><p class="lx-sub">${_lxE(sub)}</p><div class="lx-scroll"><table class="lx-t">
+            return `<section class="lx-card"><h2>${title}</h2>${ctl}<p class="lx-sub">${_lxE(sub)}</p><div class="lx-scroll"><table class="lx-t">
                 <thead><tr><th>${first}</th>${withPeriod ? '<th>Periode</th>' : ''}<th class="n" style="color:${_LX_IN}">Inbound (Qty)</th><th class="n" style="color:${_LX_OUT}">Outbound (Qty)</th></tr></thead><tbody>${rows.map(r =>
                 `<tr><td>${_lxE(r.label)}</td>${withPeriod ? `<td>${_lxE(r.periode)}</td>` : ''}${cell(r.in, _LX_IN)}${cell(r.out, _LX_OUT)}</tr>`).join('')}
                 <tr style="font-weight:700;background:#f9fafb"><td colspan="${withPeriod ? 2 : 1}">Total</td><td class="n">${_lxE(total.in)}</td><td class="n">${_lxE(total.out)}</td></tr></tbody></table></div></section>`;
+        }
+        // Filter periode/bulan/tahun tabel Inbound vs Outbound (dihitung dari d.daily).
+        const _LX_BLN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+        const _LX_PM = { all: ['Januari - Desember', 1, 12], s1: ['Semester 1', 1, 6], s2: ['Semester 2', 7, 12], q1: ['Kuartal 1', 1, 3], q2: ['Kuartal 2', 4, 6], q3: ['Kuartal 3', 7, 9], q4: ['Kuartal 4', 10, 12] };
+        let _lxF = null;
+        function _lxFlowReset() {
+            const [y, m] = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }).split('-').map(Number);
+            _lxF = { wp: 'all', wm: m, wy: y, mp: 'all', my: y, now: y };
+        }
+        function _lxFlowData(daily) {
+            const f = _lxF, pad = n => String(n).padStart(2, '0'), fmt = n => n.toLocaleString('id-ID');
+            const sum = (map, pre, a, b) => Object.entries(map).reduce((t, [k, v]) => {
+                const day = +k.slice(8);
+                return t + (k.startsWith(pre) && (!a || (day >= a && day <= b)) ? v : 0);
+            }, 0);
+            const row = (label, periode, pre, a, b) => ({ label, periode, i: sum(daily.in, pre, a, b), o: sum(daily.out, pre, a, b) });
+            const pack = rows => ({
+                rows: rows.map(r => Object.assign(r, { in: fmt(r.i), out: fmt(r.o) })),
+                total: { in: fmt(rows.reduce((t, r) => t + r.i, 0)), out: fmt(rows.reduce((t, r) => t + r.o, 0)) }
+            });
+            const last = new Date(f.wy, f.wm, 0).getDate(), bln = _LX_BLN[f.wm - 1];
+            const weeks = [1, 8, 15, 22, 29].filter(a => a <= last).map((a, i) => {
+                const b = a === 29 ? last : a + 6;
+                return row('Minggu ' + (i + 1), `${a} - ${b} ${bln.slice(0, 3)}`, f.wy + '-' + pad(f.wm), a, b);
+            });
+            if (f.wp > weeks.length) f.wp = 'all';
+            const [name, from, to] = _LX_PM[f.mp];
+            const months = _LX_BLN.map((b, i) => row(b, '', f.my + '-' + pad(i + 1))).slice(from - 1, to);
+            return {
+                weeks: weeks.length,
+                w: Object.assign({ sub: (f.wp === 'all' ? '' : 'Minggu ' + f.wp + ' ') + bln + ' ' + f.wy }, pack(weeks.filter((_, i) => f.wp === 'all' || i + 1 === f.wp))),
+                m: Object.assign({ sub: name + ' ' + f.my }, pack(months))
+            };
+        }
+        function lxFlowSet(key, value) { _lxF[key] = isNaN(value) ? value : Number(value); lxFlowRender(); }
+        function lxFlowRender() {
+            const box = document.getElementById('lx-flow'), daily = _lap.io && _lap.io.daily;
+            if (!box) return;
+            if (!daily) { box.innerHTML = '<section class="lx-card"><h2>Inbound vs Outbound</h2><p class="lx-sub">Data belum tersedia. Deploy versi baru GAS dulu.</p></section>'; return; }
+            const x = _lxFlowData(daily), f = _lxF;
+            const years = [...new Set([...Object.keys(daily.in), ...Object.keys(daily.out)].map(k => +k.slice(0, 4)).concat(f.now))].sort();
+            const sel = (key, label, opts) => `<select aria-label="${label}" onchange="lxFlowSet('${key}', this.value)" class="border rounded-lg px-2 py-1 text-sm bg-white text-gray-700">${opts.map(([v, l]) => `<option value="${v}"${v === f[key] ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+            const bar = s => `<div class="flex flex-wrap gap-2 mt-2">${s}</div>`, yo = years.map(y => [y, y]);
+            box.innerHTML = _lxFlow('Inbound vs Outbound per Minggu', x.w.sub, 'Minggu', x.w.rows, x.w.total, true,
+                bar(sel('wp', 'Periode minggu', [['all', 'Semua Minggu'], ...Array.from({ length: x.weeks }, (_, i) => [i + 1, 'Minggu ' + (i + 1)])]) + sel('wm', 'Bulan', _LX_BLN.map((b, i) => [i + 1, b])) + sel('wy', 'Tahun', yo)))
+                + _lxFlow('Inbound vs Outbound per Bulan', x.m.sub, 'Bulan', x.m.rows, x.m.total, false,
+                    bar(sel('mp', 'Periode', Object.entries(_LX_PM).map(([k, v]) => [k, v[0]])) + sel('my', 'Tahun', yo)));
         }
         const _LX_ORD = 'Jumlah No. Pesanan per Minggu (Outbound)';
         function _lxOrders(o) {
@@ -8261,8 +8308,9 @@
                 if (!box.isConnected) return;
                 _lap.io = d; pdf.disabled = false;
                 box.innerHTML = _LX_CSS + `<div class="lx-grid">${_lxTop(d.week, _LX_OUT)}${_lxTop(d.month, _LX_OUT)}</div>
-                    <div class="lx-grid">${_lxFlow('Inbound vs Outbound per Minggu', d.bulan + ' ' + d.tahunMinggu, 'Minggu', d.weekly, d.weeklyTotal, true)}${_lxFlow('Inbound vs Outbound per Bulan', 'Tahun ' + d.tahunBulan, 'Bulan', d.monthly, d.monthlyTotal, false)}</div>
+                    <div class="lx-grid" id="lx-flow"></div>
                     <div class="lx-grid">${_lxOrders(d.orders)}</div>`;
+                _lxFlowReset(); lxFlowRender();
             } catch (e) { if (box.isConnected) box.innerHTML = ''; showAlert('error', 'Gagal', e.message); }
         }
 
@@ -8343,8 +8391,10 @@
                         foot: [[{ content: 'Total', colSpan: n }, String(total.in), String(total.out)]],
                         columnStyles: { [n]: { halign: 'center' }, [n + 1]: { halign: 'center' } } });
                 };
-                flow('Inbound vs Outbound per Minggu', d.bulan + ' ' + d.tahunMinggu, 'Minggu', d.weekly, d.weeklyTotal, true);
-                flow('Inbound vs Outbound per Bulan', 'Tahun ' + d.tahunBulan, 'Bulan', d.monthly, d.monthlyTotal, false);
+                if (!d.daily) throw new Error('Deploy versi baru GAS dulu.');
+                const x = _lxFlowData(d.daily);
+                flow('Inbound vs Outbound per Minggu', x.w.sub, 'Minggu', x.w.rows, x.w.total, true);
+                flow('Inbound vs Outbound per Bulan', x.m.sub, 'Bulan', x.m.rows, x.m.total, false);
                 if (d.orders) {
                     const o = d.orders;
                     section(_LX_ORD, o.shown, 12 + (o.rows.length + 2) * 6);
@@ -8356,7 +8406,7 @@
                     doc.setPage(i); header();
                     doc.setFontSize(7); doc.setTextColor(120); doc.text('Halaman ' + i + ' / ' + pages, pw - mx, 292, { align: 'right' });
                 }
-                doc.save('Analisa_In-Out_' + d.bulan + '_' + d.tahunMinggu + '.pdf');
+                doc.save('Analisa_In-Out_' + x.w.sub.replace(/\s+/g, '_') + '.pdf');
             } catch (e) { showAlert('error', 'Gagal membuat PDF', e.message); }
         }
 
