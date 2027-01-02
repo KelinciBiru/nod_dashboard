@@ -9094,7 +9094,7 @@
                     <td class="jb-items">${_jbItemsHtml(r)}</td>
                     <td class="jb-c"><span class="jb-total">${escapeHtml(r.totalQty || 0)}<small>pcs</small></span></td>
                     <td>${_jbStatusBadge(r)}</td></tr>`).join('')}</tbody></table>`
-                : `<table class="jb-table" style="min-width:30rem">${head(['No. Pesanan', 'Toko', 'No. Resi'])}<tbody>${list.map(r => `<tr><td><div class="jb-no">${escapeHtml(r.no)}</div></td><td>${escapeHtml(r.store || r.channel)}</td><td>${resi(r)}</td></tr>`).join('')}</tbody></table>`;
+                : `<table class="jb-table" style="min-width:48rem">${head(['No. Pesanan', 'Customer', 'Toko', 'No. Resi', 'Status', 'Kurir'])}<tbody>${list.map(r => `<tr><td><div class="jb-no">${escapeHtml(r.no)}</div></td><td>${escapeHtml(r.customer || '-')}</td><td>${escapeHtml(r.store || r.channel)}</td><td>${resi(r)}</td><td>${_jbStatusBadge(r)}</td><td>${r.courier ? escapeHtml(r.courier) + (r.service ? ' · ' + escapeHtml(r.service) : '') : '<span class="jb-muted">3PL belum ada</span>'}</td></tr>`).join('')}</tbody></table>`;
             el.innerHTML = `<div class="jb-panel" style="margin-bottom:1.25rem">
                 <button type="button" onclick="jbToggleAppsNod()" aria-expanded="${_jbAppsOpen}" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;width:100%;border:0;cursor:pointer;text-align:left;padding:1rem;background:#1f2937;color:#fff">
                     <span><b style="font-size:1.1rem">AppsNODxJubelio</b><br><small>Toko NOD.Store · dari ${all.length} order yang dimuat · ${_jbAppsOpen ? 'Klik untuk tutup ▲' : 'Klik untuk detail ▼'}</small></span>
